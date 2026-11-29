@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
+import { saveBoxName } from "../settings";
 import { shortName, type Wine } from "../data";
 import { moveBottles } from "../inventory";
 import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
-  columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, placementOf, rackSpot, sourcesOf, sourceLabel,
+  columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, placementOf, rackSpot, sourcesOf, sourceLabel, spotName, boxName, isLooseSpot,
   sourceKey, spotTotals, strays, topSpot, winesIn,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
@@ -78,7 +79,7 @@ function Overview() {
               <div className="chips">
                 {Array.from({ length: l.kcLoose }, (_, i) => {
                   const s = looseSpot(i + 1);
-                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{s} · {kc.bySpot.get(s) ?? 0}</a>;
+                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)} · {kc.bySpot.get(s) ?? 0}</a>;
                 })}
               </div>
             </>
@@ -151,7 +152,30 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
   const [adding, setAdding] = useState(false);
   const hold = useLongPress();
   const total = here.reduce((s, x) => s + x.n, 0);
-  const title = spot === null ? `${loc} · not placed` : `${loc} · ${spot}`;
+  const title = `${loc} · ${spotName(spot)}`;
+  const { putLayout } = useWorkbook();
+  const toast = useToast();
+  /** Renaming this loose box: the name being typed. */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
+  async function saveName() {
+    if (spot === null || renaming === null) return;
+    const name = renaming.trim();
+    setSavingName(true);
+    try {
+      await saveBoxName(data.file.id, spot, name);
+      const names = { ...data.layout.names };
+      if (name) names[spot] = name;
+      else delete names[spot];
+      putLayout({ ...data.layout, names });
+      toast({ text: name ? `${spot} is now “${name}”.` : `${spot}'s name removed.` });
+      setRenaming(null);
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    } finally {
+      setSavingName(false);
+    }
+  }
   const toggle = (id: string) =>
     setPicked((p) => {
       const s = new Set(p);
@@ -168,6 +192,28 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
         <h2 className="st-title">{title}</h2>
         <span className="muted small">{bottles(total)} · {here.length} wine{here.length === 1 ? "" : "s"}</span>
       </div>
+      {isLooseSpot(spot) && loc === "K Cellars" && (renaming === null ? (
+        <button type="button" className="link small box-rename" onClick={() => setRenaming(boxName(spot))}>
+          ✎ {boxName(spot) ? "Rename" : "Name this box"}
+        </button>
+      ) : (
+        <div className="split-new box-rename">
+          <input
+            value={renaming}
+            autoFocus
+            maxLength={40}
+            placeholder="e.g. Burgundy reds 2019"
+            aria-label={`Name for ${spot}`}
+            onChange={(e) => setRenaming(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void saveName();
+              if (e.key === "Escape") setRenaming(null);
+            }}
+          />
+          <button type="button" className="primary small" disabled={savingName} onClick={() => void saveName()}>{savingName ? "Saving…" : "Save"}</button>
+          <button type="button" className="link" disabled={savingName} onClick={() => setRenaming(null)}>Cancel</button>
+        </div>
+      ))}
       <div className="actions spot-actions">
         {spot !== null && <button onClick={() => setAdding(true)}>+ Add bottles</button>}
         {here.length > 0 && (

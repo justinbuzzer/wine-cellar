@@ -57,7 +57,7 @@ export function SpotSelect({
               ))}
             {l.kcLoose > 0 && (
               <optgroup label="Loose boxes">
-                {Array.from({ length: l.kcLoose }, (_, i) => <option key={i} value={looseSpot(i + 1)}>{looseSpot(i + 1)}</option>)}
+                {Array.from({ length: l.kcLoose }, (_, i) => <option key={i} value={looseSpot(i + 1)}>{spotName(looseSpot(i + 1))}</option>)}
               </optgroup>
             )}
             {allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(l.kcLoose + 1)})</option>}

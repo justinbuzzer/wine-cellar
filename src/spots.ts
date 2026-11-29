@@ -24,11 +24,16 @@ export interface Layout {
   homeRacks: number;
   /** A spot for bottles that don't fit on a rack. */
   homeOverflow: boolean;
+  /** Names you've given loose boxes, e.g. { L3: "Burgundy 2019" } (rows "Box name L3" in the settings table). */
+  names: Record<string, string>;
 }
 
 export const DEFAULT_LAYOUT: Layout = {
-  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true,
+  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true, names: {},
 };
+
+/** The settings row that holds a box's name. */
+export const boxNameKey = (spot: string) => `Box name ${spot}`;
 
 /** Columns A–K: "L" is kept for loose boxes. */
 export const MAX_COLS = 11;
@@ -36,7 +41,7 @@ export const MAX_ROWS = 20;
 export const MAX_LOOSE = 60;
 export const MAX_RACKS = 20;
 
-const KEYS: Record<keyof Layout, string> = {
+const KEYS: Record<Exclude<keyof Layout, "names">, string> = {
   kcCols: "K Cellars columns",
   kcRows: "K Cellars rows",
   kcRow1: "K Cellars row 1 is at the",
@@ -52,8 +57,8 @@ const int = (v: Cell | undefined, max: number) => Math.max(0, Math.min(max, Math
 /** Layout from the Settings table's rows (Setting / Value). Missing values use the defaults. */
 export function layoutFromRows(rows: Record<string, Cell>[]): Layout {
   const v = new Map(rows.map((r) => [String(r["Setting"] ?? "").trim().toLowerCase(), r["Value"]]));
-  const get = (k: keyof Layout) => v.get(KEYS[k].toLowerCase());
-  const has = (k: keyof Layout) => v.has(KEYS[k].toLowerCase());
+  const get = (k: keyof typeof KEYS) => v.get(KEYS[k].toLowerCase());
+  const has = (k: keyof typeof KEYS) => v.has(KEYS[k].toLowerCase());
   return {
     kcCols: int(get("kcCols"), MAX_COLS),
     kcRows: int(get("kcRows"), MAX_ROWS),
@@ -62,6 +67,11 @@ export function layoutFromRows(rows: Record<string, Cell>[]): Layout {
     kcLoose: int(get("kcLoose"), MAX_LOOSE),
     homeRacks: int(get("homeRacks"), MAX_RACKS),
     homeOverflow: has("homeOverflow") ? yes(get("homeOverflow")) : DEFAULT_LAYOUT.homeOverflow,
+    names: Object.fromEntries(
+      rows
+        .map((r) => [/^box name\s+(.+)$/i.exec(String(r["Setting"] ?? "").trim())?.[1]?.trim(), String(r["Value"] ?? "").trim()] as const)
+        .filter((x): x is [string, string] => !!x[0] && !!x[1]),
+    ),
   };
 }
 
@@ -260,7 +270,15 @@ export function sourcesOf(w: Wine): Source[] {
 }
 
 export const sourceKey = (s: { loc: Location; spot: string | null }) => `${s.loc}|${s.spot ?? ""}`;
-export const spotName = (spot: string | null) => spot ?? "not placed";
+/** Box names in use, so every label shows them (set from the workbook's layout as it loads). */
+let BOX_NAMES: Record<string, string> = {};
+export function setBoxNames(names: Record<string, string> | undefined): void {
+  BOX_NAMES = names ?? {};
+}
+export const boxName = (spot: string | null): string => (spot ? BOX_NAMES[spot] ?? "" : "");
+export const isLooseSpot = (spot: string | null): boolean => !!spot && /^L\d+$/.test(spot);
+/** "L3 · Burgundy 2019" for a named box, else just "L3"; "not placed" for none. */
+export const spotName = (spot: string | null) => (spot === null ? "not placed" : boxName(spot) ? `${spot} · ${boxName(spot)}` : spot);
 export const sourceLabel = (s: { loc: Location; spot: string | null }) => `${s.loc} · ${spotName(s.spot)}`;
 
 /** Bottles per spot at a location (wines on order aren't there yet, so they're left out). */

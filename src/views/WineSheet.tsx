@@ -9,7 +9,7 @@ import { parseNote } from "../notesmodel";
 import { useWorkbook } from "../store";
 import { notesForWine } from "../winenotes";
 import { LOCATIONS } from "../locations";
-import { placementOf } from "../spots";
+import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
 import { spotHref } from "./Storage";
 import { formatDay } from "./WineDetail";
@@ -90,7 +90,7 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
               const p = placementOf(wine, loc);
               const icon = loc === "Home" ? "🏠" : "📦";
               // "K Cellars A2 ×2" (a K Cellars box is just a letter and number); home racks are named already.
-              const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spot}`);
+              const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spotName(spot)}`);
               const tag = (key: string, spot: string | null, title: string, text: string) =>
                 linkWhere ? (
                   <a key={key} className="ws-tag ws-where" href={spotHref(loc, spot)} title={title}>{text}</a>

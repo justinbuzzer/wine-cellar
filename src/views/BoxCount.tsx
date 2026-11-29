@@ -5,7 +5,7 @@ import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../lab
 import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
-  columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, placementOf, rackSpot, strays, topSpot, winesIn,
+  columnLetters, countAt, drawnRows, spotName, hasGrid, HOME_OVERFLOW, looseSpot, placementOf, rackSpot, strays, topSpot, winesIn,
 } from "../spots";
 import { useWorkbook } from "../store";
 import { resetBox, setBox, useStocktake } from "../stocktake";
@@ -178,7 +178,7 @@ export function BoxCount({ loc, spot }: { loc: Location; spot: string }) {
     <>
       <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
       <div className="card-head">
-        <h2 className="st-title">{loc} · {spot}</h2>
+        <h2 className="st-title">{loc} · {spotName(spot)}</h2>
         <span className="muted small">{check?.done ? "✓ checked" : check ? "started" : "not checked"}</span>
       </div>
       {locked && <p className="notice">Applying this stocktake was interrupted. Finish it from the review before changing counts.</p>}

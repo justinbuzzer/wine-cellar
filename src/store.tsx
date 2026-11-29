@@ -27,6 +27,7 @@ import { readSettings, SETTINGS_TABLE } from "./settings";
 import { layoutFromRows, type Layout } from "./spots";
 import { prefsFromRows, type AppPrefs } from "./prefs";
 import { setGstRate } from "./purchase";
+import { setBoxNames } from "./spots";
 import { readGroupBuys } from "./groupbuys";
 import { toGbRow, type GbRow } from "./groupbuymodel";
 import { readPurchases } from "./purchases";
@@ -282,6 +283,9 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [key, find, refresh]);
+
+  // Box names shown on every label follow the layout (set while rendering, so labels are never a step behind).
+  if (phase.kind === "loaded") setBoxNames(phase.data.layout?.names);
 
   // GST used across the app follows the workbook's setting.
   const gst = phase.kind === "loaded" ? phase.data.prefs?.gstRate : undefined;

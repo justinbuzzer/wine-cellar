@@ -1320,3 +1320,6 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .reveal-join { flex-basis: 100%; }
 .reveal-join .link.on { font-weight: 700; text-decoration: underline; }
 .reveal-next { display: grid; gap: 4px; }
+
+/* Loose box names */
+.box-rename { margin: -4px 0 10px; }

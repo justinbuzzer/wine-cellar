@@ -6,7 +6,7 @@ import { headersOf, type Cell } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
 import { readLog } from "./logtable";
 import { cellAddress } from "./sheet";
-import { layoutRows, type Layout } from "./spots";
+import { boxNameKey, layoutRows, type Layout } from "./spots";
 import { prefsRows, type AppPrefs } from "./prefs";
 
 export const SETTINGS_SHEET = "App Settings";
@@ -19,6 +19,11 @@ export function readSettings(wb: Workbook): Promise<TableSnapshot | null> {
 /** Saves the storage layout (adds the sheet and table the first time). */
 export function saveLayout(itemId: string, layout: Layout): Promise<void> {
   return saveSettings(itemId, layoutRows(layout));
+}
+
+/** Names a loose box (an empty name clears it). */
+export function saveBoxName(itemId: string, spot: string, name: string): Promise<void> {
+  return saveSettings(itemId, [[boxNameKey(spot), name.trim()]]);
 }
 
 /** Saves the purchase defaults and stocktake reminder. */
