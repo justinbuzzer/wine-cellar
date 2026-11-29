@@ -11,7 +11,7 @@ import { STOCKTAKE_EVERY, type AppPrefs } from "../prefs";
 import { InstallButton } from "../ui";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
-  type Layout,
+  type Layout, spotName,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { useToast } from "../ui";
@@ -105,7 +105,7 @@ export default function Settings() {
         )}
         {f.kcLoose > 0 && (
           <div className="chips preview-chips">
-            {Array.from({ length: f.kcLoose }, (_, i) => <span key={i} className="chip">{looseSpot(i + 1)}</span>)}
+            {Array.from({ length: f.kcLoose }, (_, i) => <span key={i} className="chip">{spotName(looseSpot(i + 1))}</span>)}
           </div>
         )}
       </section>

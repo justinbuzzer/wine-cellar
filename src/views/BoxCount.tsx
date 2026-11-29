@@ -70,7 +70,7 @@ export function BoxGrid({ loc }: { loc: Location }) {
             </div>
           )}
           {l.kcLoose > 0 && (
-            <div className="spot-racks">{Array.from({ length: l.kcLoose }, (_, i) => cell(looseSpot(i + 1)))}</div>
+            <div className="spot-racks">{Array.from({ length: l.kcLoose }, (_, i) => cell(looseSpot(i + 1), spotName(looseSpot(i + 1))))}</div>
           )}
         </>
       )}

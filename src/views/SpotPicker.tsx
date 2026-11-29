@@ -126,7 +126,7 @@ export function SpotGrid({
           const s = looseSpot(i + 1);
           return (
             <button key={s} type="button" className={`chip-btn${value === s ? " on" : ""}`} onClick={() => onChange(s)}>
-              {s} · {bySpot.get(s) ?? 0}
+              {spotName(s)} · {bySpot.get(s) ?? 0}
             </button>
           );
         })}
