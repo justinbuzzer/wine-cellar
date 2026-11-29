@@ -14,6 +14,7 @@ import { arriveGroupBuyWines } from "../groupbuys";
 import { ForSaleSheet } from "./SaleLists";
 import { vintageBucket, vintageBuckets } from "../overview";
 import { spendOn } from "../spend";
+import { isSetUp, placementOf } from "../spots";
 
 type StatusFilter = "current" | "cellar" | "nya" | "finished" | "everything";
 type SortKey = "producer" | "region" | "vintage" | "price" | "qty";
@@ -27,7 +28,8 @@ interface Filters {
   /** A vintage bucket from the Overview ("2015–19", "NV", …). */
   vintage: string;
   source: string;
-  loc: "all" | Location;
+  /** A location, or bottles there not yet in a box or rack ("unplaced" = anywhere). */
+  loc: "all" | Location | "unplaced" | `unplaced:${Location}`;
   sort: SortKey;
 }
 
@@ -106,6 +108,11 @@ export default function Cellar() {
     (a, b) => (typeOrder.indexOf(a) + 1 || 99) - (typeOrder.indexOf(b) + 1 || 99),
   );
   const countries = uniq(data.wines.map((w) => w.country));
+  /** Locations that have boxes or racks set up (only there can a bottle be "not placed"). */
+  const laidOut = LOCATIONS.filter((l) => isSetUp(data.layout, l));
+  /** Bottles of this wine in no box or rack, at the filter's location (or any). */
+  const unplacedIn = (w: Wine) =>
+    (f.loc.startsWith("unplaced:") ? [f.loc.slice(9) as Location] : laidOut).reduce((n, l) => n + (laidOut.includes(l) ? placementOf(w, l).unplaced : 0), 0);
   const regions = uniq(data.wines.filter((w) => !f.country || w.country === f.country).map((w) => w.region));
   const sources = useMemo(() => uniq(data.wines.map((w) => w.source)), [data.wines]);
   const vintages = useMemo(() => vintageBuckets(data.wines), [data.wines]);
@@ -121,6 +128,8 @@ export default function Cellar() {
       .filter((w) => !f.region || w.region === f.region)
       .filter((w) => {
         if (f.loc === "all" || w.kc === null || w.home === null) return true;
+        // Not placed yet: bottles that are here (not still on order) but in no box or rack.
+        if (f.loc.startsWith("unplaced")) return w.status !== "NYA" && unplacedIn(w) > 0;
         return (f.loc === "Home" ? w.home : w.kc) > 0;
       })
       .filter((w) => {
@@ -138,6 +147,7 @@ export default function Cellar() {
   );
 
   const totalBottles = list.reduce((s, w) => {
+    if (f.loc.startsWith("unplaced")) return s + unplacedIn(w);
     if (f.loc !== "all" && w.kc !== null && w.home !== null) return s + (f.loc === "Home" ? w.home : w.kc);
     return s + w.qty;
   }, 0);
@@ -222,6 +232,8 @@ export default function Cellar() {
               {LOCATIONS.map((l) => (
                 <option key={l} value={l}>{l}</option>
               ))}
+              {laidOut.length > 0 && <option value="unplaced">Not placed yet</option>}
+              {laidOut.length > 1 && laidOut.map((l) => <option key={l} value={`unplaced:${l}`}>{l} · not placed yet</option>)}
             </select>
           )}
           <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
@@ -299,6 +311,7 @@ export default function Cellar() {
                     <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
                   </div>
                   {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
+                  {f.loc.startsWith("unplaced") && <span className="badge">{unplacedIn(w)} not placed</span>}
                 </div>
               </>
             );
