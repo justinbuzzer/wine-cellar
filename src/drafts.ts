@@ -5,7 +5,7 @@
 import { config } from "./config";
 import { TASTING_COLUMNS, toTasting, type Cell, type Tasting } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
-import { appendLog, readLog, removeLog, type LogSpec } from "./logtable";
+import { appendLog, appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { ensureColumns, fillsAny, locateById, setCells } from "./tableops";
 import { BLIND_COLUMNS } from "./blindmodel";
 
@@ -68,6 +68,19 @@ function draftCells(fields: Record<string, Cell>): Record<string, Cell> {
   return out;
 }
 
+export const DRAFT_SPEC = SPEC;
+
+/** Starts several drafts in one go (one workbook session), in this order. */
+export function addDrafts(itemId: string, list: Record<string, Cell>[]): Promise<Draft[]> {
+  return withSession(itemId, async (wb) => {
+    if (!list.length) return [];
+    const cells = list.map(draftCells);
+    const snap = cells.some((c) => fillsAny(c, BLIND_COLUMNS)) ? await readLog(wb, SPEC.table) : null;
+    if (snap) await ensureColumns(wb, SPEC.table, snap, BLIND_COLUMNS);
+    return (await appendLogs(wb, SPEC, cells)).map(toDraft);
+  });
+}
+
 export function addDraft(itemId: string, fields: Record<string, Cell>): Promise<Draft> {
   return withSession(itemId, async (wb) => {
     const cells = draftCells(fields);
@@ -79,7 +92,12 @@ export function addDraft(itemId: string, fields: Record<string, Cell>): Promise<
 }
 
 export function updateDraft(itemId: string, draftId: string, fields: Record<string, Cell>): Promise<Draft> {
-  return withSession(itemId, async (wb) => {
+  return withSession(itemId, (wb) => updateDraftIn(wb, draftId, fields));
+}
+
+/** Updates a draft within a session that's already open. */
+export function updateDraftIn(wb: Workbook, draftId: string, fields: Record<string, Cell>): Promise<Draft> {
+  return (async () => {
     let snap = await readLog(wb, SPEC.table);
     if (!snap) throw new Error(`Draft ${draftId} is no longer in the spreadsheet. Reload and try again.`);
     if (fillsAny(draftCells(fields), BLIND_COLUMNS)) snap = await ensureColumns(wb, SPEC.table, snap, BLIND_COLUMNS);
@@ -90,7 +108,7 @@ export function updateDraft(itemId: string, draftId: string, fields: Record<stri
     const rec: Record<string, Cell> = {};
     at.headers.forEach((h, i) => (rec[h] = at.row[i] === "" ? null : at.row[i]));
     return toDraft(rec);
-  });
+  })();
 }
 
 export function deleteDraft(itemId: string, draftId: string): Promise<void> {

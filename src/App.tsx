@@ -219,10 +219,10 @@ function TestBanner() {
 }
 
 function Routes() {
-  const [page, arg, sub, subArg] = useRoute();
+  const [page, arg, sub, subArg, extra] = useRoute();
   if (page === "note") {
     if (arg === "new") {
-      if (sub === "wine") return <NoteForm key={`new-w-${subArg}`} wineId={subArg} />;
+      if (sub === "wine") return <NoteForm key={`new-w-${subArg}-${extra ?? ""}`} wineId={subArg} date={extra} />;
       if (sub === "from") return <NoteForm key={`new-t-${subArg}`} fromId={subArg} />;
       return <NoteForm key="new" />;
     }
@@ -260,7 +260,7 @@ function Routes() {
     case "forsale":
       return <SaleLists key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} arg={arg} sub={sub} subArg={subArg} />;
     case "reserved":
-      return <Reserved key={arg ?? ""} arg={arg} />;
+      return <Reserved key={`${arg ?? ""}-${sub ?? ""}`} arg={arg} sub={sub} />;
     case "notes":
       return <Notes />;
     case "overview":

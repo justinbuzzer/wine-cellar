@@ -3,14 +3,15 @@
 // wine's page, the tags that show what's held, and the guard that keeps
 // reservations within the bottles you have.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { shortName, type Cell, type Wine } from "../data";
 import { LOCATIONS } from "../locations";
 import {
   localToday, newTastingId, reservations, reservedByWine, tastingDay, tastingTitle, trimChanges, type Cut, type Held, type Reservation, type RsRow,
 } from "../reservemodel";
+import { lineResults, summarise } from "../lineupmodel";
 import { excelSerial } from "../notesmodel";
-import { changeReserves, rowCells } from "../reserves";
+import { changeReserves, restoreReserved, rowCells } from "../reserves";
 import { go, href } from "../router";
 import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
@@ -19,6 +20,10 @@ import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { TYPE_ORDER, typeLabel } from "../winelist";
 import { ListModes } from "./SaleLists";
 import { spotHref } from "./Storage";
+import { NoteButton, NotesActions, PastSummary, ScoreBox } from "./LineUp";
+import OpenLineUp from "./OpenLineUp";
+import PullList from "./PullList";
+import TastingReveal from "./TastingReveal";
 
 /** Each wine's reserved bottles (WineID → total and by tasting). */
 export function useHeld(): Map<string, Held> {
@@ -32,17 +37,40 @@ const wineTitle = (w: Pick<Wine, "producer" | "name" | "vintage"> & Partial<Wine
 
 // ---- routes -------------------------------------------------------------------------
 
-/** #/reserved (the tastings), #/reserved/new, #/reserved/<id>. */
-export default function Reserved({ arg }: { arg?: string }) {
+/** #/reserved (the tastings), #/reserved/new, #/reserved/<id>, …/<id>/pull, …/<id>/reveal. */
+export default function Reserved({ arg, sub }: { arg?: string; sub?: string }) {
   if (!arg) return <Index />;
   if (arg === "new") return <Editor id={null} />;
-  return <Editor id={decodeURIComponent(arg)} />;
+  if (sub === "pull" || sub === "reveal") return <TastingSub id={arg} sub={sub} />;
+  return <Editor id={arg} />;
+}
+
+/** "Tonight", "Sat 13 Dec" or "No date". */
+const whenText = (date: string | null, today: string) => (date === today ? "Tonight" : date ? tastingDay(date, today) : "No date");
+
+function TastingSub({ id, sub }: { id: string; sub: "pull" | "reveal" }) {
+  const { data } = useWorkbook();
+  const t = useMemo(() => reservations(data.reserved).find((x) => x.id === id), [data.reserved, id]);
+  if (!t) return <NotFound />;
+  return sub === "pull" ? <PullList t={t} /> : <TastingReveal key={data.drafts.length} t={t} />;
+}
+
+function NotFound() {
+  return (
+    <section className="card">
+      <p>That tasting wasn't found. It may have been deleted.</p>
+      <a href={href("reserved")}>← Reserved</a>
+    </section>
+  );
 }
 
 function Index() {
   const { data } = useWorkbook();
   const list = useMemo(() => reservations(data.reserved), [data.reserved]);
   const today = localToday();
+  const upcoming = list.filter((t) => !t.past);
+  const past = list.filter((t) => t.past);
+  const link = (t: Reservation) => href(`reserved/${encodeURIComponent(t.id)}`);
   return (
     <>
       <ListModes on="reserved" />
@@ -55,20 +83,36 @@ function Index() {
           <p>Nothing reserved yet. Start a tasting here, or tap ⋯ More → 🔒 Reserve on a wine.</p>
         </section>
       ) : (
-        list.map((t) => {
-          const n = t.rows.reduce((s, r) => s + r.bottles, 0);
-          const wines = new Set(t.rows.map((r) => r.wineId)).size;
-          const past = t.date !== null && t.date < today;
-          return (
-            <a key={t.id} className="card gb-order gb-order-row" href={href(`reserved/${encodeURIComponent(t.id)}`)}>
+        <>
+          {upcoming.length > 0 && past.length > 0 && <h3 className="rs-sub">Upcoming</h3>}
+          {upcoming.map((t) => (
+            <a key={t.id} className="card gb-order gb-order-row" href={link(t)}>
               <span className="gb-order-text">
                 <strong>🔒 {tastingTitle(t)}</strong>
-                <span className="muted small">{plural(wines, "wine")} · {bottles(n)}</span>
+                <span className="muted small">
+                  {plural(new Set(t.rows.map((r) => r.wineId)).size, "wine")} · {t.opened ? `${t.opened} of ${t.opened + t.held} opened` : bottles(t.held)}
+                </span>
               </span>
-              <span className={`small sl-when${past ? " warn" : " muted"}`}>{t.date ? tastingDay(t.date, today) : "No date"}</span>
+              <span className="small sl-when muted">{whenText(t.date, today)}</span>
             </a>
-          );
-        })
+          ))}
+          {past.length > 0 && <h3 className="rs-sub">Past</h3>}
+          {past.map((t) => {
+            const s = summarise(lineResults(t, data));
+            return (
+              <a key={t.id} className="card gb-order gb-order-row" href={link(t)}>
+                <span className="gb-order-text">
+                  <strong>🍷 {tastingTitle(t)}</strong>
+                  <span className="muted small">
+                    {plural(s.wines, "wine")}{s.avg !== null ? ` · avg ${s.avg}` : ""}
+                    {t.held > 0 && <> <span className="ws-tag ws-held">🔒 {t.held} left</span></>}
+                  </span>
+                </span>
+                <span className="small sl-when muted">{t.date ? tastingDay(t.date, today) : ""}</span>
+              </a>
+            );
+          })}
+        </>
       )}
     </>
   );
@@ -82,6 +126,8 @@ interface DLine {
   rowId?: string;
   wineId: string;
   bottles: number;
+  /** Opened for the tasting (saved rows only). */
+  opened: number;
 }
 interface Draft {
   name: string;
@@ -94,7 +140,7 @@ const draftOf = (t: Reservation | undefined): Draft => ({
   name: t?.name ?? "",
   date: t?.date ?? "",
   note: t?.note ?? "",
-  lines: (t?.rows ?? []).map((r) => ({ key: r.rowId, rowId: r.rowId, wineId: r.wineId, bottles: r.bottles })),
+  lines: (t?.rows ?? []).map((r) => ({ key: r.rowId, rowId: r.rowId, wineId: r.wineId, bottles: r.bottles, opened: r.opened })),
 });
 const same = (a: Draft, b: Draft) =>
   a.name.trim() === b.name.trim() &&
@@ -117,16 +163,65 @@ function Editor({ id }: { id: string | null }) {
   const [details, setDetails] = useState(!id);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The open line-up sheet: every bottle, or just one wine's row. */
+  const [opening, setOpening] = useState<{ only?: string } | null>(null);
+  const [best, setBest] = useState(true);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const changed = !tasting || !same(draft, base);
+  const results = useMemo(() => (tasting ? lineResults(tasting, data) : []), [tasting, data]);
+  // Changes made elsewhere (a bottle opened, a stocktake…) show here unless you're editing.
+  const lastBase = useRef(base);
+  useEffect(() => {
+    const prev = lastBase.current;
+    lastBase.current = base;
+    setDraft((d) => (same(d, prev) ? base : d));
+  }, [base]);
+  // Dragging a wine: followed on the whole page, since the lines move under the pointer.
+  useEffect(() => {
+    if (!dragKey) return;
+    const move = (e: PointerEvent) => {
+      if (!listRef.current) return;
+      const others = [...listRef.current.querySelectorAll<HTMLElement>("[data-line]")].filter((el) => el.dataset.line !== dragKey);
+      const to = others.filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2 < e.clientY;
+      }).length;
+      setDraft((d) => {
+        const from = d.lines.findIndex((l) => l.key === dragKey);
+        if (from < 0) return d;
+        const rest = d.lines.filter((l) => l.key !== dragKey);
+        const lines = [...rest.slice(0, to), d.lines[from], ...rest.slice(to)];
+        return lines.every((l, k) => l.key === d.lines[k].key) ? d : { ...d, lines };
+      });
+    };
+    const up = () => setDragKey(null);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [dragKey]);
 
-  if (id && !tasting && !busy) {
-    return (
-      <section className="card">
-        <p>That tasting wasn't found. Its bottles may all have been opened.</p>
-        <a href={href("reserved")}>← Reserved</a>
-      </section>
-    );
-  }
+  if (id && !tasting && !busy) return <NotFound />;
+  const past = tasting?.past ?? false;
+  const today = localToday();
+  const resultOf = (rowId?: string) => results.find((r) => r.row.rowId === rowId);
+  const topScore = summarise(results).best;
+  const shown = past && best
+    ? [...draft.lines].sort((a, b) => (resultOf(b.rowId)?.score ?? -1) - (resultOf(a.rowId)?.score ?? -1))
+    : draft.lines;
+  const canDrag = !past && draft.lines.length > 1;
+  const night = (tasting?.opened ?? 0) > 0;
+
+  // Pouring order: press a wine's handle and drag it (see the effect above).
+  const onGripDown = (e: RPointerEvent<HTMLElement>, key: string) => {
+    e.preventDefault();
+    setDragKey(key);
+  };
 
   /** Bottles of this wine held by other tastings. */
   const elsewhere = (wineId: string) => (held.get(wineId)?.by ?? []).filter((b) => b.id !== id).reduce((s, b) => s + b.bottles, 0);
@@ -153,12 +248,15 @@ function Editor({ id }: { id: string | null }) {
     const saved = new Map((tasting?.rows ?? []).map((r) => [r.rowId, r] as const));
     const set: { rowId: string; cells: Record<string, Cell> }[] = [];
     const add: Record<string, Cell>[] = [];
-    for (const l of draft.lines) {
+    for (const [i, l] of draft.lines.entries()) {
       const r = l.rowId ? saved.get(l.rowId) : undefined;
-      const n = Math.max(1, Math.min(l.bottles, maxFor(l.wineId) || l.bottles));
+      // A wine already opened for the tasting can have none left held.
+      const n = Math.max(l.opened > 0 ? 0 : 1, Math.min(l.bottles, maxFor(l.wineId) || l.bottles));
+      const pour = i + 1;
       if (r) {
         const cells: Record<string, Cell> = {};
         if (r.bottles !== n) cells.Bottles = n;
+        if (r.pour !== pour) cells.Pour = pour;
         if (r.tasting !== name) cells.Tasting = name;
         if (r.date !== date) cells.Date = date ? excelSerial(date) : "";
         if (r.note !== note) cells.Note = note;
@@ -167,7 +265,7 @@ function Editor({ id }: { id: string | null }) {
         const w = wineById.get(l.wineId);
         add.push(rowCells({
           tastingId, tasting: name, date, note, wineId: l.wineId,
-          producer: w?.producer ?? null, name: w?.name ?? null, vintage: w?.vintage ?? null, bottles: n,
+          producer: w?.producer ?? null, name: w?.name ?? null, vintage: w?.vintage ?? null, bottles: n, pour,
         }, today));
       }
     }
@@ -192,18 +290,55 @@ function Editor({ id }: { id: string | null }) {
     }
   }
 
+  /** A past tasting's leftover bottles: free again (Undo puts them back). */
+  async function freeLeft() {
+    if (!tasting) return;
+    const left = tasting.rows.filter((r) => r.bottles > 0);
+    const cuts: Cut[] = left.map((r) => ({ row: r, bottles: r.bottles }));
+    setBusy(true);
+    try {
+      putReserves(await changeReserves(data.file.id, {
+        set: left.filter((r) => r.opened > 0).map((r) => ({ rowId: r.rowId, cells: { Bottles: 0 } })),
+        remove: left.filter((r) => r.opened === 0).map((r) => r.rowId),
+      }));
+      toast({
+        text: `${bottles(cuts.reduce((s, c) => s + c.bottles, 0))} free again.`,
+        action: {
+          label: "Undo",
+          run: async () => {
+            try {
+              putReserves(await restoreReserved(data.file.id, cuts));
+              toast({ text: "Undone." });
+            } catch (e) {
+              toast({ text: describeError(e), error: true });
+            }
+          },
+        },
+      });
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function deleteTasting() {
-    if (!tasting || !confirm(`Delete “${tastingTitle(tasting)}”? Its bottles are free again; your wines aren't changed.`)) return;
+    const ask = past
+      ? `Delete “${tastingTitle(tasting!)}” from your tastings? Your notes, wines and bottle history aren't changed.`
+      : `Delete “${tastingTitle(tasting!)}”? Its bottles are free again; your wines aren't changed.`;
+    if (!tasting || !confirm(ask)) return;
     setBusy(true);
     try {
       putReserves(await changeReserves(data.file.id, { remove: tasting.rows.map((r) => r.rowId) }));
-      toast({ text: "Tasting deleted. Its bottles are free again." });
+      toast({ text: past ? "Tasting deleted." : "Tasting deleted. Its bottles are free again." });
       go("reserved");
     } catch (e) {
       toast({ text: describeError(e), error: true });
       setBusy(false);
     }
   }
+
+  const openedTotal = draft.lines.reduce((s, l) => s + l.opened, 0);
 
   return (
     <>
@@ -228,46 +363,108 @@ function Editor({ id }: { id: string | null }) {
       ) : (
         <div className="card-head rs-head">
           <div>
-            <h2 className="st-title">🔒 {draft.name || "Tasting"}</h2>
+            <h2 className="st-title">{past ? "🍷" : "🔒"} {draft.name || "Tasting"}</h2>
             <span className="muted small">
-              {[draft.date ? tastingDay(draft.date) : "No date", draft.note.trim(), bottles(total)].filter(Boolean).join(" · ")}
+              {[
+                whenText(draft.date || null, today),
+                draft.note.trim(),
+                openedTotal ? (past ? null : `${openedTotal} of ${openedTotal + total} opened`) : bottles(total),
+              ].filter(Boolean).join(" · ")}
             </span>
           </div>
           <button type="button" className="link" onClick={() => setDetails(true)} aria-label="Edit name, date and note" title="Edit name, date and note">✎</button>
         </div>
       )}
 
-      <section className="card">
+      {tasting && (
+        <>
+          {!past && tasting.held > 0 && (
+            <div className="rs-actions">
+              <button type="button" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => go(`reserved/${encodeURIComponent(tasting.id)}/pull`)}>📦 Pull list</button>
+              <button type="button" className="primary" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => setOpening({})}>🍷 Open line-up</button>
+            </div>
+          )}
+          <NotesActions t={tasting} results={results} wineById={wineById} />
+          {past && (
+            <PastSummary
+              t={tasting}
+              results={results}
+              best={best}
+              setBest={setBest}
+              busy={busy}
+              onOpen={() => setOpening({})}
+              onFree={() => void freeLeft()}
+              onMoveDate={() => setDetails(true)}
+            />
+          )}
+        </>
+      )}
+
+      <section className="card" ref={listRef}>
         {draft.lines.length === 0 && <p className="muted">No wines yet.</p>}
-        {draft.lines.map((l) => {
+        {shown.map((l) => {
           const w = wineById.get(l.wineId);
           const row = tasting?.rows.find((r) => r.rowId === l.rowId);
+          const res = resultOf(l.rowId);
           const max = maxFor(l.wineId);
+          const opened = l.opened > 0;
+          const glass = draft.lines.indexOf(l) + 1;
           return (
-            <div key={l.key} className="sl-line">
+            <div key={l.key} data-line={l.key} className={`sl-line${dragKey === l.key ? " rs-dragging" : ""}`}>
               <div className="sl-line-top">
+                {canDrag && (
+                  <span
+                    className="rs-grip"
+                    role="button"
+                    aria-label="Drag to change the pouring order"
+                    title="Drag to change the pouring order"
+                    onPointerDown={(e) => onGripDown(e, l.key)}
+                  >
+                    ⋮⋮
+                  </span>
+                )}
+                {(night || past) && <span className="rs-glass" title="Pouring order">{glass}</span>}
                 <TypeDot type={w?.type ?? null} />
                 <span className="sl-wine">
                   {w ? <a href={href(`wine/${w.wineId}`)}><strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage ?? ""}</span></a> : <>{row ? wineTitle(row) : l.wineId} <span className="warn small">· no longer in the cellar</span></>}
                 </span>
-                <button type="button" className="link" aria-label="Take off this tasting" onClick={() => setDraft((d) => ({ ...d, lines: d.lines.filter((x) => x.key !== l.key) }))}>✕</button>
+                {past && topScore !== null && res?.score === topScore && <span className="rs-star" title="Top score">⭐</span>}
+                {!opened && !past && (
+                  <button type="button" className="link" aria-label="Take off this tasting" onClick={() => setDraft((d) => ({ ...d, lines: d.lines.filter((x) => x.key !== l.key) }))}>✕</button>
+                )}
               </div>
               <div className="sl-line-row">
-                {w && <WhereTags wine={w} />}
-                <span className="rs-step-wrap">
-                  <div className="st-step">
-                    <button type="button" disabled={l.bottles <= 1} onClick={() => setLine(l.key, l.bottles - 1)} aria-label="Fewer">−</button>
-                    <b>{l.bottles}</b>
-                    <button type="button" disabled={l.bottles >= max} onClick={() => setLine(l.key, l.bottles + 1)} aria-label="More">+</button>
-                  </div>
-                </span>
+                {opened && <span className="ws-tag rs-opened">🍷 Opened{l.opened > 1 ? ` ×${l.opened}` : ""}</span>}
+                {res?.note?.blind && <span className="ws-tag">🕶️ Blind</span>}
+                {l.bottles > 0 && (past || night) && <span className="ws-tag ws-held">🔒 {l.bottles} still reserved</span>}
+                {l.bottles > 0 && !past && !night && w && <WhereTags wine={w} />}
+                {opened && res && tasting && (
+                  <span className="rs-note-tools">
+                    <ScoreBox t={tasting} res={res} wine={w} />
+                    <NoteButton t={tasting} res={res} />
+                  </span>
+                )}
+                {!past && night && l.bottles > 0 && !changed && w && !isNya(w) && (
+                  <button type="button" className="small rs-open-one" onClick={() => setOpening({ only: l.rowId })}>🍷 Open</button>
+                )}
+                {!past && !night && (
+                  <span className="rs-step-wrap">
+                    <div className="st-step">
+                      <button type="button" disabled={l.bottles <= (opened ? 0 : 1)} onClick={() => setLine(l.key, l.bottles - 1)} aria-label="Fewer">−</button>
+                      <b>{l.bottles}</b>
+                      <button type="button" disabled={l.bottles >= max} onClick={() => setLine(l.key, l.bottles + 1)} aria-label="More">+</button>
+                    </div>
+                  </span>
+                )}
               </div>
-              {w && l.bottles > max && <p className="warn small">Only {bottles(max)} left to reserve.</p>}
+              {w && !past && l.bottles > max && <p className="warn small">Only {bottles(max)} left to reserve.</p>}
             </div>
           );
         })}
-        <button type="button" className="primary rs-add" onClick={() => setAdding(true)}>+ Add wines</button>
+        {!past && <button type="button" className="primary rs-add" onClick={() => setAdding(true)}>+ Add wines</button>}
       </section>
+
+      {opening && tasting && <OpenLineUp t={tasting} only={opening.only} onClose={() => setOpening(null)} />}
 
       {tasting && (
         <div className="sl-actions">
@@ -282,7 +479,7 @@ function Editor({ id }: { id: string | null }) {
           lineUp={draft.lines.map((l) => wineById.get(l.wineId)).filter((w): w is Wine => !!w)}
           onClose={() => setAdding(false)}
           onAdd={(ws) => {
-            setDraft((d) => ({ ...d, lines: [...d.lines, ...ws.map((w) => ({ key: newKey(), wineId: w.wineId ?? "", bottles: 1 }))] }));
+            setDraft((d) => ({ ...d, lines: [...d.lines, ...ws.map((w) => ({ key: newKey(), wineId: w.wineId ?? "", bottles: 1, opened: 0 }))] }));
             setAdding(false);
           }}
         />
@@ -467,7 +664,7 @@ export function ReserveSheet({ wine, onClose }: { wine: Wine; onClose: () => voi
   const held = useHeld().get(wine.wineId ?? "");
   const list = useMemo(() => reservations(data.reserved), [data.reserved]);
   const today = localToday();
-  const upcoming = list.filter((t) => t.date === null || t.date >= today);
+  const upcoming = list.filter((t) => !t.past);
   const holding = held?.by[0]?.id;
   const [pick, setPick] = useState<string>(holding ?? upcoming[0]?.id ?? "new");
   const [name, setName] = useState("");
@@ -499,11 +696,13 @@ export function ReserveSheet({ wine, onClose }: { wine: Wine; onClose: () => voi
     const set: { rowId: string; cells: Record<string, Cell> }[] = [];
     const add: Record<string, Cell>[] = [];
     const remove: string[] = [];
+    // A row with bottles already opened for the tasting stays (its line-up), with none held.
+    const drop = (r: RsRow) => (r.opened > 0 ? (r.bottles ? set.push({ rowId: r.rowId, cells: { Bottles: 0 } }) : 0) : remove.push(r.rowId));
     if (rows.length) {
-      if (count === 0) remove.push(...rows.map((r) => r.rowId));
+      if (count === 0) rows.forEach(drop);
       else {
         if (rows[0].bottles !== count) set.push({ rowId: rows[0].rowId, cells: { Bottles: count } });
-        remove.push(...rows.slice(1).map((r) => r.rowId));
+        rows.slice(1).forEach(drop);
       }
     } else {
       add.push(rowCells({

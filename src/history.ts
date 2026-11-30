@@ -29,8 +29,9 @@ export function readHistory(wb: Workbook): Promise<TableSnapshot | null> {
   return readLog(wb, OPENED_SPEC.table);
 }
 
-async function logOpening(wb: Workbook, wine: Wine, from: Location, date: string, occasion: string): Promise<Opening> {
-  const values: Record<string, Cell> = {
+/** A history row's cells for one bottle of `wine` opened from `from`. */
+export function openingValues(wine: Wine, from: Location, date: string, occasion: string): Record<string, Cell> {
+  return {
     "Date Opened": excelSerial(date),
     WineID: wine.wineId,
     Producer: wine.producer,
@@ -41,7 +42,10 @@ async function logOpening(wb: Workbook, wine: Wine, from: Location, date: string
     Price: wine.price,
     Occasion: occasion.trim(),
   };
-  return toOpening(await appendLog(wb, OPENED_SPEC, values));
+}
+
+async function logOpening(wb: Workbook, wine: Wine, from: Location, date: string, occasion: string): Promise<Opening> {
+  return toOpening(await appendLog(wb, OPENED_SPEC, openingValues(wine, from, date, occasion)));
 }
 
 /** Finds the wine and checks it has bottle counts per location. */

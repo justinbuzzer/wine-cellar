@@ -3,7 +3,7 @@
 
 import { config } from "./config";
 import { recordFrom, toTasting, type Cell, type Tasting } from "./data";
-import { withSession } from "./graph";
+import { withSession, type Workbook } from "./graph";
 import { AGE_FORMULA } from "./notesmodel";
 import { appendRow, ensureColumns, fillsAny, locateById, nextId, setCells } from "./tableops";
 import { BLIND_COLUMNS } from "./blindmodel";
@@ -22,7 +22,12 @@ function withAge(rec: Record<string, Cell>): Record<string, Cell> {
 const PROTECTED = new Set(["TastingID", "Age Tasted"]);
 
 export function addTasting(itemId: string, fields: Record<string, Cell>): Promise<Tasting> {
-  return withSession(itemId, async (wb) => {
+  return withSession(itemId, (wb) => addTastingIn(wb, fields));
+}
+
+/** Adds a note within a session that's already open. */
+export function addTastingIn(wb: Workbook, fields: Record<string, Cell>): Promise<Tasting> {
+  return (async () => {
     let snap = await wb.readTable(TABLE);
     // A blind tasting's flag and guesses need their columns (added the first time).
     if (fillsAny(fields, BLIND_COLUMNS)) snap = await ensureColumns(wb, TABLE, snap, BLIND_COLUMNS);
@@ -32,7 +37,7 @@ export function addTasting(itemId: string, fields: Record<string, Cell>): Promis
     const headers = (snap.values[0] ?? []).map((h) => String(h ?? "").trim());
     const row = await appendRow(wb, TABLE, snap, values, { "Age Tasted": AGE_FORMULA }, ["Score", "Year Tasted"]);
     return toTasting(withAge(recordFrom(headers, row)));
-  });
+  })();
 }
 
 export function updateTasting(itemId: string, tastingId: string, changes: Record<string, Cell>): Promise<Tasting> {

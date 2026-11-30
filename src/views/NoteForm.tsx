@@ -43,7 +43,7 @@ function saveLocal(f: NoteState | null, draftId: string | null = null) {
 
 // ---- component -----------------------------------------------------------------
 
-export default function NoteForm({ editId, wineId, fromId, draftId }: { editId?: string; wineId?: string; fromId?: string; draftId?: string }) {
+export default function NoteForm({ editId, wineId, fromId, draftId, date }: { editId?: string; wineId?: string; fromId?: string; draftId?: string; date?: string }) {
   const { data, putTasting, putDraft, removeDraft } = useWorkbook();
   const toast = useToast();
   const editing = data.tastings.find((t) => t.tastingId === editId);
@@ -59,7 +59,8 @@ export default function NoteForm({ editId, wineId, fromId, draftId }: { editId?:
     }
     if (wineId) {
       const w = data.wines.find((x) => x.wineId === wineId);
-      if (w) return { state: { ...EMPTY, ...wineFields(w) }, restored: false };
+      // From a tasting's line-up: dated the day it was drunk.
+      if (w) return { state: { ...EMPTY, ...wineFields(w), ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}) }, restored: false };
     }
     if (fromId) {
       const t = data.tastings.find((x) => x.tastingId === fromId);

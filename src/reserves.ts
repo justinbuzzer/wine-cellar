@@ -3,11 +3,11 @@
 // by their RowID, like the app's other tables.
 
 import { toTable, type Cell } from "./data";
-import { withSession, type Workbook } from "./graph";
+import { withSession, type TableSnapshot, type Workbook } from "./graph";
 import { appendLogs, readLog, removeLogs, type LogSpec } from "./logtable";
-import { RS_COLUMNS, toRsRow, trimChanges, type Cut, type RsRow } from "./reservemodel";
+import { markChanges, RS_COLUMNS, RS_LATER_COLUMNS, toRsRow, trimChanges, type Cut, type OpenMark, type RsRow } from "./reservemodel";
 import { excelSerial } from "./notesmodel";
-import { locateById, setCells } from "./tableops";
+import { ensureColumns, locateById, setCells } from "./tableops";
 
 export const RS_SPEC: LogSpec = {
   table: "Reserved",
@@ -16,12 +16,23 @@ export const RS_SPEC: LogSpec = {
   idPrefix: "R",
   idWidth: 5,
   formats: { Date: "d mmm yyyy", Added: "d mmm yyyy" },
-  numeric: ["Bottles"],
+  numeric: ["Bottles", "Opened", "Pour"],
   what: "reserved bottles",
 };
 
 export function readReserves(wb: Workbook) {
   return readLog(wb, RS_SPEC.table);
+}
+
+/** The table with every column the app writes (columns added since it was made are added now). */
+async function current(wb: Workbook): Promise<TableSnapshot | null> {
+  const snap = await readReserves(wb);
+  return snap ? ensureColumns(wb, RS_SPEC.table, snap, RS_LATER_COLUMNS) : null;
+}
+
+/** Every reserved row, read fresh. */
+export async function readReserveRows(wb: Workbook): Promise<RsRow[]> {
+  return allRows(wb);
 }
 
 async function allRows(wb: Workbook): Promise<RsRow[]> {
@@ -36,8 +47,8 @@ export interface RsWrite {
 }
 
 async function apply(wb: Workbook, change: RsWrite): Promise<void> {
+  const snap = change.set?.length || change.add?.length ? await current(wb) : null;
   if (change.set?.length) {
-    const snap = await readReserves(wb);
     if (!snap) throw new Error("The Reserved table is missing. Reload and try again.");
     for (const s of change.set) await setCells(wb, locateById(snap, "RowID", s.rowId, "reserved row"), s.cells);
   }
@@ -54,12 +65,40 @@ export function changeReserves(itemId: string, change: RsWrite): Promise<RsRow[]
 }
 
 /** A new row's cells (dates as Excel dates). */
-export function rowCells(r: Omit<RsRow, "rowId" | "added">, added: string): Record<string, Cell> {
+export function rowCells(
+  r: Omit<RsRow, "rowId" | "added" | "opened" | "openIds" | "pour"> & Partial<Pick<RsRow, "opened" | "openIds" | "pour">>,
+  added: string,
+): Record<string, Cell> {
   return {
     TastingID: r.tastingId, Tasting: r.tasting, Date: r.date ? excelSerial(r.date) : "", Note: r.note,
     WineID: r.wineId, Producer: r.producer ?? "", Name: r.name ?? "", Vintage: r.vintage ?? "",
     Bottles: r.bottles, Added: excelSerial(added),
+    Opened: r.opened || "", OpenIDs: (r.openIds ?? []).join(", "), Pour: r.pour ?? "",
   };
+}
+
+/** Within a session: notes bottles opened for their tastings (or, with `undo`, puts them back). Returns the marks made. */
+export async function markOpenedIn(wb: Workbook, marks: OpenMark[], undo = false): Promise<OpenMark[]> {
+  if (!marks.length) return [];
+  const c = markChanges(await allRows(wb), marks, undo);
+  if (c.set.length) await apply(wb, { set: c.set });
+  return c.marked;
+}
+
+/** Bottles opened for their tastings: one fewer held and one more opened on each. Returns every row and the marks (for Undo). */
+export function markOpened(itemId: string, marks: OpenMark[]): Promise<{ rows: RsRow[]; marked: OpenMark[] }> {
+  return withSession(itemId, async (wb) => {
+    const marked = await markOpenedIn(wb, marks);
+    return { rows: await allRows(wb), marked };
+  });
+}
+
+/** Undo of markOpened. */
+export function unmarkOpened(itemId: string, marked: OpenMark[]): Promise<RsRow[]> {
+  return withSession(itemId, async (wb) => {
+    await markOpenedIn(wb, marked, true);
+    return allRows(wb);
+  });
 }
 
 /**

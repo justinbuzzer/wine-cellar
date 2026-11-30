@@ -21,8 +21,8 @@ import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveR
 import type { Purchase } from "../purchasemodel";
 import { spotHref } from "./Storage";
 import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Reserved";
-import { freeOf, heldText, type Cut, type Held, type RsRow } from "../reservemodel";
-import { restoreReserved, trimReserved } from "../reserves";
+import { freeOf, heldText, type Cut, type Held, type OpenMark, type RsRow } from "../reservemodel";
+import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../reserves";
 
 type Dialog = null | "open" | "add" | "remove" | "arrived" | "sell" | "reserve";
 
@@ -89,25 +89,29 @@ export default function WineDetail({ id }: { id: string }) {
 
   /**
    * After bottles leave: tastings give up what's now more than you have, or (opened
-   * for one) that tasting gives up a bottle. Returns the rows to show, what was taken
-   * off (for Undo) and a sentence for the message.
+   * for one) the bottle is noted on that tasting as opened. Returns the rows to show,
+   * what changed (for Undo) and a sentence for the message.
    */
-  async function trimFor(w: Wine, forId: string | null): Promise<{ rows: RsRow[] | null; cuts: Cut[]; text: string }> {
-    const none = { rows: null, cuts: [] as Cut[], text: "" };
+  async function trimFor(w: Wine, forId: string | null, openId: string | null = null): Promise<{ rows: RsRow[] | null; cuts: Cut[]; marked: OpenMark[]; text: string }> {
+    const none = { rows: null, cuts: [] as Cut[], marked: [] as OpenMark[], text: "" };
     if (!held) return none;
-    const keep = forId ? Math.min(held.total - 1, w.qty) : w.qty;
-    if (held.total <= keep) return none;
     try {
-      const r = await trimReserved(itemId, [{ wineId: id, keep, first: forId ?? undefined }]);
-      const lines = forId ? [] : cutText(r.cuts, data.reserved, w);
-      return { rows: r.rows, cuts: r.cuts, text: lines.length ? ` ${lines.join(". ")}.` : "" };
+      if (forId) {
+        const m = await markOpened(itemId, [{ tastingId: forId, wineId: id, openId }]);
+        return { ...none, rows: m.rows, marked: m.marked };
+      }
+      if (held.total <= w.qty) return none;
+      const r = await trimReserved(itemId, [{ wineId: id, keep: w.qty }]);
+      const lines = cutText(r.cuts, data.reserved, w);
+      return { ...none, rows: r.rows, cuts: r.cuts, text: lines.length ? ` ${lines.join(". ")}.` : "" };
     } catch (e) {
       return { ...none, text: ` The reserved bottles couldn't be updated: ${describeError(e)}` };
     }
   }
   /** Undo: the bottles go back on their tastings. */
-  const putBack = async (cuts: Cut[]) => {
-    if (cuts.length) putReserves(await restoreReserved(itemId, cuts));
+  const putBack = async (t: { cuts: Cut[]; marked: OpenMark[] }) => {
+    if (t.cuts.length) putReserves(await restoreReserved(itemId, t.cuts));
+    if (t.marked.length) putReserves(await unmarkOpened(itemId, t.marked));
   };
 
   /** Runs a write, updates the app, and offers Undo when possible. */
@@ -161,7 +165,7 @@ export default function WineDetail({ id }: { id: string }) {
               const u = await undoRemove(itemId, id, r, res);
               putWine(u.wine);
               if (u.purchases) putPurchases(u.purchases);
-              await putBack(t.cuts);
+              await putBack(t);
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -180,7 +184,7 @@ export default function WineDetail({ id }: { id: string }) {
     setBusy(true);
     try {
       const res = await openBottle(itemId, id, l, { date, occasion, spot });
-      const t = await trimFor(res.wine, forId);
+      const t = await trimFor(res.wine, forId, res.opening?.openId ?? null);
       const forName = forId ? held?.by.find((b) => b.id === forId)?.name : undefined;
       putWine(res.wine);
       if (t.rows) putReserves(t.rows);
@@ -199,7 +203,7 @@ export default function WineDetail({ id }: { id: string }) {
             try {
               putWine(await undoOpen(itemId, id, l, openId, spot));
               if (openId) removeOpening(openId);
-              await putBack(t.cuts);
+              await putBack(t);
               setJustOpened(false);
               toast({ text: "Undone." });
             } catch (e) {
@@ -236,7 +240,7 @@ export default function WineDetail({ id }: { id: string }) {
             try {
               putWine(await undoSale(itemId, id, l, d.bottles, saleId, spot));
               if (saleId) removeSale(saleId);
-              await putBack(t.cuts);
+              await putBack(t);
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
