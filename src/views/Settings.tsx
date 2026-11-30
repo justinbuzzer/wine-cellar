@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { href } from "../router";
 import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
 import { msal, signOut } from "../auth";
@@ -18,13 +18,59 @@ import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 
-export default function Settings() {
+/**
+ * A settings card that starts closed, showing its title and current setting;
+ * tap it to open. `open` is forced while it has unsaved changes.
+ */
+function Fold({ id, title, summary, open, onToggle, className, children }: {
+  id?: string;
+  title: string;
+  summary?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className={`card set-fold${open ? " open" : ""}${className ? ` ${className}` : ""}`}>
+      <button type="button" className="set-fold-head" aria-expanded={open} onClick={onToggle}>
+        <span className="set-fold-text">
+          <strong>{title}</strong>
+          {!open && summary && <span className="muted small">{summary}</span>}
+        </span>
+        <span className="set-fold-chev" aria-hidden="true" />
+      </button>
+      {open && <div className="set-fold-body">{children}</div>}
+    </section>
+  );
+}
+
+/** A card's open state, closed to start with. */
+function useFold(start = false): [boolean, () => void] {
+  const [open, setOpen] = useState(start);
+  return [open, () => setOpen((o) => !o)];
+}
+
+const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose"] as const;
+const HOME_KEYS = ["homeRacks", "homeOverflow"] as const;
+
+/** #/settings, or #/settings/layout to open the storage layout cards. */
+export default function Settings({ arg }: { arg?: string }) {
   const { data, putLayout } = useWorkbook();
   const toast = useToast();
   const [f, setF] = useState<Layout>(data.layout);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<Layout>) => setF({ ...f, ...p });
   const changed = JSON.stringify(f) !== JSON.stringify(data.layout);
+  const layoutFirst = arg === "layout";
+  const [kcOpen, toggleKc] = useFold(layoutFirst);
+  const [homeOpen, toggleHome] = useFold(layoutFirst);
+  // A card with unsaved changes stays open.
+  const kcChanged = KC_KEYS.some((k) => f[k] !== data.layout[k]);
+  const homeChanged = HOME_KEYS.some((k) => f[k] !== data.layout[k]);
+  useEffect(() => {
+    if (layoutFirst) document.getElementById("set-kc")?.scrollIntoView({ block: "start" });
+  }, [layoutFirst]);
 
   // Spots that would hold bottles but no longer be in the layout.
   const lost = (["K Cellars", "Home"] as const).flatMap((loc) => strays(data.wines, f, loc).map(([s, n]) => ({ loc, s, n })));
@@ -52,17 +98,15 @@ export default function Settings() {
       <TextSizeCard />
 
       <h3 className="set-group">Purchases and stocktakes</h3>
-      <p className="muted small set-group-note">Saved in your workbook, so every device uses the same.</p>
       <PrefsCard />
 
       <h3 className="set-group">Group Buys</h3>
       <FriendsCard />
 
       <h3 className="set-group">Storage layout</h3>
-      <p className="muted small set-group-note">Your K Cellars boxes and Home fridge racks. Saved in your workbook, so every device uses the same layout.</p>
-      <section className="card">
-        <div className="card-head">
-          <h2>K Cellars boxes</h2>
+      <Fold id="set-kc" title="K Cellars boxes" summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
+        <div className="set-fold-extra">
+          <span className="muted small">Saved in your workbook, so every device uses the same layout.</span>
           <a href={href("storage")}>View boxes →</a>
         </div>
         <Num label="Columns" hint={cols.length ? `${cols[0]}–${cols[cols.length - 1]}` : "none"} value={f.kcCols} max={MAX_COLS} onChange={(kcCols) => set({ kcCols })} />
@@ -108,10 +152,9 @@ export default function Settings() {
             {Array.from({ length: f.kcLoose }, (_, i) => <span key={i} className="chip">{spotName(looseSpot(i + 1))}</span>)}
           </div>
         )}
-      </section>
+      </Fold>
 
-      <section className="card">
-        <h2>Home fridge</h2>
+      <Fold title="Home fridge" summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
         <Num label="Racks" hint="Rack 1 at the top" value={f.homeRacks} max={MAX_RACKS} onChange={(homeRacks) => set({ homeRacks })} />
         <label className="set-row switch">
           <span>Overflow spot</span>
@@ -123,7 +166,7 @@ export default function Settings() {
             {f.homeOverflow && <span className="chip dashed">{HOME_OVERFLOW}</span>}
           </div>
         )}
-      </section>
+      </Fold>
 
       {lost.length > 0 && (
         <p className="notice">
@@ -154,6 +197,16 @@ export default function Settings() {
   );
 }
 
+/** "A–F × 8 rows · top spots · 12 loose", or "Not set up". */
+function kcSummary(f: Layout, cols: string[]): string {
+  const parts = [
+    hasGrid(f) ? `${cols[0]}–${cols[cols.length - 1]} × ${f.kcRows} row${f.kcRows === 1 ? "" : "s"}` : null,
+    hasGrid(f) && f.kcOverflow ? "top spots" : null,
+    f.kcLoose ? `${f.kcLoose} loose` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Not set up";
+}
+
 const THEMES: { key: ThemeChoice; label: string }[] = [
   { key: "auto", label: "Automatic" },
   { key: "light", label: "Light" },
@@ -163,9 +216,9 @@ const THEMES: { key: ThemeChoice; label: string }[] = [
 /** Light or dark for this device (Automatic follows the device): applies straight away. */
 function ThemeCard() {
   const [choice, setChoice] = useState<ThemeChoice>(themeChoice());
+  const [open, toggle] = useFold();
   return (
-    <section className="card">
-      <h2>Theme</h2>
+    <Fold title="Theme" summary={THEMES.find((t) => t.key === choice)?.label} open={open} onToggle={toggle}>
       <div className="seg set-theme" role="radiogroup" aria-label="Theme">
         {THEMES.map((t) => (
           <button
@@ -184,7 +237,7 @@ function ThemeCard() {
         ))}
       </div>
       <p className="muted small set-note">Automatic follows your phone or computer, so it turns dark when they do. Just for this device.</p>
-    </section>
+    </Fold>
   );
 }
 
@@ -199,6 +252,14 @@ function PrefsCard() {
   const gstOk = gst.trim() !== "" && Number.isFinite(gstNum) && gstNum >= 0 && gstNum <= 50;
   const next: AppPrefs = { ...f, gstRate: gstOk ? gstNum : f.gstRate };
   const changed = JSON.stringify(next) !== JSON.stringify(data.prefs);
+  const [open, toggle] = useFold();
+  const p = data.prefs;
+  const summary = [
+    p.defaultWhere,
+    p.defaultNya ? "not yet arrived" : null,
+    `GST ${p.gstRate}%`,
+    p.stocktakeMonths ? `stocktake every ${p.stocktakeMonths} mo` : "no stocktake reminder",
+  ].filter(Boolean).join(" · ");
 
   async function save() {
     if (!gstOk) {
@@ -218,8 +279,8 @@ function PrefsCard() {
   }
 
   return (
-    <section className="card">
-      <h2>Add a purchase starts with</h2>
+    <Fold title="Add a purchase starts with" summary={summary} open={open || changed} onToggle={toggle}>
+      <p className="muted small set-note">Saved in your workbook, so every device uses the same.</p>
       <div className="set-row">
         <span>Bottles go to</span>
         <div className="seg set-seg">
@@ -258,7 +319,7 @@ function PrefsCard() {
           <button className="link" disabled={busy} onClick={() => { setF(data.prefs); setGst(String(data.prefs.gstRate)); }}>Undo changes</button>
         </div>
       )}
-    </section>
+    </Fold>
   );
 }
 
@@ -281,6 +342,7 @@ function FriendsCard() {
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [data.groupBuys]);
+  const [open, toggle] = useFold();
 
   async function save(oldKey: string) {
     const target = name.trim();
@@ -306,8 +368,7 @@ function FriendsCard() {
   }
 
   return (
-    <section className="card">
-      <h2>Friends</h2>
+    <Fold title="Friends" summary={friends.length ? `${friends.length} friend${friends.length === 1 ? "" : "s"}` : "None yet"} open={open || editing !== null} onToggle={toggle}>
       {friends.length === 0 ? (
         <p className="muted small">No friends yet: they're added when you split a Group Buy.</p>
       ) : (
@@ -336,7 +397,7 @@ function FriendsCard() {
           </ul>
         </>
       )}
-    </section>
+    </Fold>
   );
 }
 
@@ -346,8 +407,10 @@ function AccountCard() {
   const account = msal.getActiveAccount();
   const isTest = /test/i.test(data.file.name);
   const when = (t: number) => new Date(t).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const [open, toggle] = useFold();
+  const summary = `${data.file.name.replace(/\.xlsx$/i, "")} · ${syncing ? "reading now…" : syncedAt ? `synced ${when(syncedAt)}` : "this device's copy"}`;
   return (
-    <section className="card set-account">
+    <Fold title="Account" summary={summary} open={open} onToggle={toggle} className="set-account">
       <div className="set-row">
         <span>Signed in as</span>
         <strong>{account?.name ?? account?.username ?? "–"}</strong>
@@ -383,16 +446,16 @@ function AccountCard() {
         <button className="danger" onClick={() => void signOut()}>Sign out</button>
       </div>
       {config.usingTestFile && <p className="muted small">Development mode: this copy of the app uses the TEST workbook.</p>}
-    </section>
+    </Fold>
   );
 }
 
 /** Text size for this device: applies straight away, no Save needed. */
 function TextSizeCard() {
   const [size, setSize] = useState<TextSizeKey>(getTextSize());
+  const [open, toggle] = useFold();
   return (
-    <section className="card">
-      <h2>Text size</h2>
+    <Fold title="Text size" summary={TEXT_SIZES.find((s) => s.key === size)?.label} open={open} onToggle={toggle}>
       <p className="muted small set-note">Smaller text fits more wines and notes on screen. Just for this device; your phone and computer can differ.</p>
       <div className="text-sizes" role="radiogroup" aria-label="Text size">
         {TEXT_SIZES.map((s) => (
@@ -412,7 +475,7 @@ function TextSizeCard() {
           </button>
         ))}
       </div>
-    </section>
+    </Fold>
   );
 }
 

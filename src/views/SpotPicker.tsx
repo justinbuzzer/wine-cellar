@@ -88,7 +88,7 @@ export function SpotGrid({
     return (
       <div className="spot-grid-wrap">
         <div className="chips">{notPlaced}</div>
-        <p className="muted small">No {loc === "Home" ? "racks" : "boxes"} set up yet. <a href={href("settings")}>Set them up in Settings</a>.</p>
+        <p className="muted small">No {loc === "Home" ? "racks" : "boxes"} set up yet. <a href={href("settings/layout")}>Set them up in Settings</a>.</p>
       </div>
     );
   }

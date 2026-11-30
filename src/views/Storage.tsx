@@ -43,12 +43,12 @@ function Overview() {
       <a className="back" href={href("cellar")}>← Cellar</a>
       <div className="card-head">
         <h2 className="st-title">Boxes and racks</h2>
-        <a href={href("settings")}>Edit layout</a>
+        <a href={href("settings/layout")}>Edit layout</a>
       </div>
       {none && (
         <section className="card">
           <p>Set up your K Cellars boxes and Home fridge racks first.</p>
-          <button className="primary" onClick={() => go("settings")}>Open Settings</button>
+          <button className="primary" onClick={() => go("settings/layout")}>Open Settings</button>
         </section>
       )}
 

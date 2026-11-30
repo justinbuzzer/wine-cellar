@@ -250,7 +250,7 @@ function Routes() {
     case "stocktake":
       return <Stocktake key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} step={arg} arg={sub} spot={subArg} />;
     case "settings":
-      return <Settings />;
+      return <Settings key={arg ?? ""} arg={arg} />;
     case "storage":
       return <Storage key={`${arg ?? ""}-${sub ?? ""}`} loc={arg} spot={sub} />;
     case "edit":

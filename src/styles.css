@@ -1386,3 +1386,21 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .rv-mark.close { color: var(--warn); }
 .rv-mark.wrong { color: #b3261e; }
 :root[data-theme="dark"] .rv-mark.wrong { color: #f2a19b; }
+
+/* Settings: cards start closed (title and current setting); tap to open */
+.card.set-fold { padding: 0; }
+.set-fold-head { display: flex; align-items: center; gap: 12px; width: 100%; border: none; border-radius: 12px; background: none; padding: 12px 1rem; text-align: left; }
+.set-fold-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.set-fold-text strong { font-size: 1rem; }
+.set-fold-text .muted { overflow-wrap: anywhere; }
+.set-fold-chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin: -4px 4px 0 0; transition: transform 0.15s; }
+.set-fold.open .set-fold-chev { transform: rotate(-135deg); margin-top: 4px; }
+.set-fold-body { padding: 0 1rem 1rem; }
+.set-fold-body > .set-row:first-child, .set-fold-body > .set-note + .set-row, .set-fold-extra + .set-row { border-top: none; }
+.set-fold-extra { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: -2px 0 6px; }
+.set-fold-extra a { flex: none; }
+.card.set-fold { margin-bottom: 8px; }
+.set-fold-head { padding: 10px 14px; }
+.set-fold-body { padding: 0 14px 14px; }
+h3.set-group { margin: 14px 0 6px; }
+h3.set-group:first-of-type { margin-top: 2px; }
