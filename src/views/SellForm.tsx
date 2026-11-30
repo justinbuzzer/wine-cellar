@@ -9,6 +9,8 @@ import { formatPct, lastBoughtYear, saleMoney, type Sale } from "../salesmodel";
 import { describeError, useWorkbook } from "../store";
 import { bottles, Stepper, TypeDot, useToast } from "../ui";
 import { placementOf, spotName } from "../spots";
+import { useHeld } from "./Reserved";
+import { heldText, type Held } from "../reservemodel";
 
 // Selling several wines in one go: one line per wine (where from, how many,
 // price per bottle), with the date, buyer and notes shared by the whole order.
@@ -93,6 +95,7 @@ export function presetAsking(prices: Record<string, number>) {
 export default function SellForm({ preselect }: { preselect?: string }) {
   const { data, putWine, putSale, removeSale } = useWorkbook();
   const toast = useToast();
+  const held = useHeld();
   const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId, w])), [data.wines]);
 
   const lineFor = (w: Wine): Line => {
@@ -265,6 +268,7 @@ export default function SellForm({ preselect }: { preselect?: string }) {
           key={l.key}
           line={l}
           wine={wineById.get(l.wineId)}
+          held={held.get(l.wineId)}
           problem={tried ? lineProblem(l) : null}
           money={num(l.price) !== null ? saleMoney(asSale(l)) : null}
           busy={busy}
@@ -322,10 +326,11 @@ export default function SellForm({ preselect }: { preselect?: string }) {
 }
 
 function SellLine({
-  line, wine, problem, money: m, busy, onChange, onRemove,
+  line, wine, held, problem, money: m, busy, onChange, onRemove,
 }: {
   line: Line;
   wine: Wine | undefined;
+  held: Held | undefined;
   problem: string | null;
   money: ReturnType<typeof saleMoney> | null;
   busy: boolean;
@@ -353,6 +358,11 @@ function SellLine({
       </div>
       {line.message && <p className={line.state === "error" ? "warn" : "ok"}>{line.message}</p>}
       {problem && <p className="warn">{problem}</p>}
+      {line.state !== "saved" && wine && held && line.bottles > Math.max(0, wine.qty - held.total) && (
+        <p className="rs-warn">
+          🔒 {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "1 bottle" : `${line.bottles - Math.max(0, wine.qty - held.total)} bottles`} reserved for {heldText(held)}. Selling takes {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "it" : "them"} off.
+        </p>
+      )}
       {line.state !== "saved" && (
         <>
           {places.length > 1 ? (

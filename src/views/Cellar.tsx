@@ -15,6 +15,8 @@ import { ForSaleSheet } from "./SaleLists";
 import { vintageBucket, vintageBuckets } from "../overview";
 import { spendOn } from "../spend";
 import { isSetUp, placementOf } from "../spots";
+import { useHeld } from "./Reserved";
+import { freeOf, reservedOf } from "../reservemodel";
 
 type StatusFilter = "current" | "cellar" | "nya" | "finished" | "everything";
 type SortKey = "producer" | "region" | "vintage" | "price" | "qty";
@@ -28,8 +30,8 @@ interface Filters {
   /** A vintage bucket from the Overview ("2015–19", "NV", …). */
   vintage: string;
   source: string;
-  /** A location, or bottles there not yet in a box or rack ("unplaced" = anywhere). */
-  loc: "all" | Location | "unplaced" | `unplaced:${Location}`;
+  /** A location, bottles there not yet in a box or rack ("unplaced" = anywhere), or reserved / free bottles. */
+  loc: "all" | Location | "unplaced" | `unplaced:${Location}` | "reserved" | "free";
   sort: SortKey;
 }
 
@@ -94,6 +96,7 @@ export function locationLine(w: Wine): string {
 
 export default function Cellar() {
   const { data } = useWorkbook();
+  const held = useHeld();
   const stocktake = useStocktake();
   const [f, setF] = useState<Filters>(saved);
   const update = (p: Partial<Filters>) => setF((prev) => (saved = { ...prev, ...p }));
@@ -127,6 +130,9 @@ export default function Cellar() {
       .filter((w) => !f.country || w.country === f.country)
       .filter((w) => !f.region || w.region === f.region)
       .filter((w) => {
+        // Reserved for a tasting; free to drink: here (not still on order) and not all reserved.
+        if (f.loc === "reserved") return reservedOf(w, held.get(w.wineId ?? "")) > 0;
+        if (f.loc === "free") return w.status !== "NYA" && freeOf(w, held.get(w.wineId ?? "")) > 0;
         if (f.loc === "all" || w.kc === null || w.home === null) return true;
         // Not placed yet: bottles that are here (not still on order) but in no box or rack.
         if (f.loc.startsWith("unplaced")) return w.status !== "NYA" && unplacedIn(w) > 0;
@@ -139,7 +145,7 @@ export default function Cellar() {
           .toLocaleLowerCase();
         return tokens.every((t) => hay.includes(t));
       });
-  }, [data.wines, f]);
+  }, [data.wines, f, held]);
   const list = useMemo(() => matching.filter((w) => matchesStatus(w, f.status)).sort(SORTS[f.sort]), [matching, f.status, f.sort]);
   const spent = useMemo(
     () => (f.source ? spendOn(matching, data.history, data.sales) : null),
@@ -147,6 +153,8 @@ export default function Cellar() {
   );
 
   const totalBottles = list.reduce((s, w) => {
+    if (f.loc === "reserved") return s + reservedOf(w, held.get(w.wineId ?? ""));
+    if (f.loc === "free") return s + freeOf(w, held.get(w.wineId ?? ""));
     if (f.loc.startsWith("unplaced")) return s + unplacedIn(w);
     if (f.loc !== "all" && w.kc !== null && w.home !== null) return s + (f.loc === "Home" ? w.home : w.kc);
     return s + w.qty;
@@ -234,6 +242,12 @@ export default function Cellar() {
               ))}
               {laidOut.length > 0 && <option value="unplaced">Not placed yet</option>}
               {laidOut.length > 1 && laidOut.map((l) => <option key={l} value={`unplaced:${l}`}>{l} · not placed yet</option>)}
+              {(held.size > 0 || f.loc === "reserved" || f.loc === "free") && (
+                <>
+                  <option value="reserved">Reserved</option>
+                  <option value="free">Free to drink</option>
+                </>
+              )}
             </select>
           )}
           <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
@@ -312,6 +326,7 @@ export default function Cellar() {
                   </div>
                   {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
                   {f.loc.startsWith("unplaced") && <span className="badge">{unplacedIn(w)} not placed</span>}
+                  {reservedOf(w, held.get(id)) > 0 && <span className="badge badge-held">🔒 {reservedOf(w, held.get(id))} reserved</span>}
                 </div>
               </>
             );

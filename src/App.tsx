@@ -10,6 +10,7 @@ import Diagnostics from "./views/Diagnostics";
 import WineDetail from "./views/WineDetail";
 import WineForm from "./views/WineForm";
 import SaleLists from "./views/SaleLists";
+import Reserved, { ReserveGuard } from "./views/Reserved";
 import WineList from "./views/WineList";
 import PurchaseForm from "./views/PurchaseForm";
 import SellForm from "./views/SellForm";
@@ -59,6 +60,7 @@ export default function App({ account }: { account: AccountInfo | null }) {
           <LogoProvider>
             <TestBanner />
             <Routes />
+            <ReserveGuard />
           </LogoProvider>
         </WorkbookGate>
       </Shell>
@@ -161,7 +163,7 @@ function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
         ? "notes"
         : route[0] === "history" || route[0] === "producers" || route[0] === "sales"
           ? "overview"
-          : route[0] === "forsale"
+          : route[0] === "forsale" || route[0] === "reserved"
             ? "list"
             : route[0];
   const page = route[0] ?? "cellar";
@@ -257,6 +259,8 @@ function Routes() {
       return <WineList />;
     case "forsale":
       return <SaleLists key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} arg={arg} sub={sub} subArg={subArg} />;
+    case "reserved":
+      return <Reserved key={arg ?? ""} arg={arg} />;
     case "notes":
       return <Notes />;
     case "overview":

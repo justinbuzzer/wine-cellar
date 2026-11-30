@@ -50,9 +50,12 @@ export function toSlRow(r: Record<string, Cell>): SlRow {
   };
 }
 
-/** Bottles you can still offer: what the list says, but never more than you have (not-yet-arrived bottles count). */
-export function offered(row: Pick<SlRow, "bottles">, wine: Pick<Wine, "qty"> | undefined): number {
-  return Math.max(0, Math.min(row.bottles, wine?.qty ?? 0));
+/**
+ * Bottles you can still offer: what the list says, but never more than you have
+ * (not-yet-arrived bottles count), less any reserved for a tasting.
+ */
+export function offered(row: Pick<SlRow, "bottles">, wine: Pick<Wine, "qty"> | undefined, reserved = 0): number {
+  return Math.max(0, Math.min(row.bottles, (wine?.qty ?? 0) - reserved));
 }
 
 export interface SaleList {

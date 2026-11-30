@@ -1323,3 +1323,24 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 
 /* Loose box names */
 .box-rename { margin: -4px 0 10px; }
+
+/* Reserved bottles */
+.ws-tag.ws-held { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); text-decoration: none; }
+.held-tags { margin: 8px 0 0; }
+.badge.badge-held { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.rs-warn { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 0.92rem; }
+.rs-head { align-items: flex-start; }
+.rs-head .st-title { margin-bottom: 2px; }
+.rs-where { margin: 0; flex: 1 1 auto; min-width: 0; }
+.rs-step-wrap { margin-left: auto; }
+.rs-add { width: 100%; margin-top: 10px; }
+.rs-chips { margin: 8px 0; }
+.rs-results { display: grid; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.rs-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px; }
+.rs-pick.on { border-color: var(--accent); }
+.rs-pick:disabled { opacity: 0.55; }
+.rs-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rs-check { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; }
+.rs-check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.rs-count { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+.rs-sheet-wine { margin-top: 0; }

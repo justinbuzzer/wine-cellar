@@ -12,6 +12,8 @@ import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { buildList } from "../winelist";
 import { presetAsking } from "./SellForm";
+import { useHeld } from "./Reserved";
+import type { Held } from "../reservemodel";
 
 const money = (n: number) => formatPrice(Math.round(n * 100) / 100, config.currency);
 /** "S$": the currency sign the app shows prices with. */
@@ -74,11 +76,12 @@ export default function SaleLists({ arg, sub, subArg }: { arg?: string; sub?: st
 }
 
 /** Cellar list / Sale lists, at the top of the Wine list tab. */
-export function ListModes({ on }: { on: "list" | "forsale" }) {
+export function ListModes({ on }: { on: "list" | "forsale" | "reserved" }) {
   return (
     <div className="seg list-modes" role="group" aria-label="Lists">
       <button className={on === "list" ? "on" : ""} onClick={() => go("list")}>Cellar list</button>
       <button className={on === "forsale" ? "on" : ""} onClick={() => go("forsale")}>Sale lists</button>
+      <button className={on === "reserved" ? "on" : ""} onClick={() => go("reserved")}>Reserved</button>
     </div>
   );
 }
@@ -88,15 +91,19 @@ function useWineById() {
   return useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
 }
 
-function totalsOf(l: SaleList, wineById: Map<string, Wine>) {
+/** Reserved bottles of a wine (none if it isn't reserved). */
+const heldOf = (held: Map<string, Held>, wineId: string) => held.get(wineId)?.total ?? 0;
+
+function totalsOf(l: SaleList, wineById: Map<string, Wine>, held: Map<string, Held>) {
   return listTotals(
-    l.rows.map((r) => ({ bottles: offered(r, wineById.get(r.wineId)), asking: r.asking, paid: wineById.get(r.wineId)?.price ?? null })),
+    l.rows.map((r) => ({ bottles: offered(r, wineById.get(r.wineId), heldOf(held, r.wineId)), asking: r.asking, paid: wineById.get(r.wineId)?.price ?? null })),
   );
 }
 
 function Index() {
   const { data } = useWorkbook();
   const wineById = useWineById();
+  const held = useHeld();
   const lists = useMemo(() => saleLists(data.saleLists), [data.saleLists]);
   return (
     <>
@@ -114,7 +121,7 @@ function Index() {
         </section>
       ) : (
         lists.map((l) => {
-          const t = totalsOf(l, wineById);
+          const t = totalsOf(l, wineById, held);
           return (
             <a key={l.id} className="card gb-order gb-order-row" href={href(`forsale/${encodeURIComponent(l.id)}`)}>
               <span className="gb-order-text">
@@ -198,18 +205,21 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
   const { data, putSaleLists } = useWorkbook();
   const toast = useToast();
   const wineById = useWineById();
+  const held = useHeld();
+  /** Bottles of a wine you could offer: what you have less what's reserved. */
+  const freeOf = (w: Wine | undefined) => Math.max(0, (w?.qty ?? 0) - heldOf(held, w?.wineId ?? ""));
   const [prefs, setPrefs] = usePrefs();
   const list = useMemo(() => (id ? saleLists(data.saleLists).find((l) => l.id === id) : undefined), [data.saleLists, id]);
   const base = useMemo(() => draftOf(list), [list]);
   const ruleFor = (w: Wine | undefined) => priceText(priceFromRule(w?.price ?? null, prefs.pct, prefs.round));
-  const lineFor = (w: Wine): DLine => ({ key: newKey(), wineId: w.wineId ?? "", bottles: w.qty, price: ruleFor(w) });
+  const lineFor = (w: Wine): DLine => ({ key: newKey(), wineId: w.wineId ?? "", bottles: freeOf(w), price: ruleFor(w) });
 
   const [draft, setDraft] = useState<Draft>(() => {
     const d = draftOf(list);
     const have = new Set(d.lines.map((l) => l.wineId));
     for (const wid of addIds) {
       const w = wineById.get(wid);
-      if (w && w.qty > 0 && !have.has(wid)) {
+      if (w && freeOf(w) > 0 && !have.has(wid)) {
         d.lines.push(lineFor(w));
         have.add(wid);
       }
@@ -232,7 +242,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
   const setLine = (key: string, p: Partial<DLine>) => setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...p } : l)) }));
   const lines = draft.lines.map((l) => {
     const w = wineById.get(l.wineId);
-    return { l, w, n: offered(l, w), asking: priceNum(l.price), paid: w?.price ?? null };
+    return { l, w, n: offered(l, w, heldOf(held, l.wineId)), asking: priceNum(l.price), paid: w?.price ?? null };
   });
   const t = listTotals(lines.map((x) => ({ bottles: x.n, asking: x.asking, paid: x.paid })));
 
@@ -367,16 +377,18 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
                 </div>
                 <div className="sl-line-row">
                   {n === 0 ? (
-                    <span className="warn small">Sold out · none left in your cellar</span>
+                    <span className="warn small">
+                      {(w?.qty ?? 0) > 0 ? `🔒 All reserved for ${held.get(l.wineId)?.by.map((b) => b.name).join(", ") ?? "a tasting"}` : "Sold out · none left in your cellar"}
+                    </span>
                   ) : (
                     <>
                       <span className="muted small">Offer</span>
                       <div className="st-step">
                         <button type="button" disabled={n <= 1} onClick={() => setLine(l.key, { bottles: n - 1 })} aria-label="Fewer">−</button>
                         <b>{n}</b>
-                        <button type="button" disabled={n >= (w?.qty ?? 0)} onClick={() => setLine(l.key, { bottles: n + 1 })} aria-label="More">+</button>
+                        <button type="button" disabled={n >= freeOf(w)} onClick={() => setLine(l.key, { bottles: n + 1 })} aria-label="More">+</button>
                       </div>
-                      <span className="muted small">of {w?.qty ?? 0}</span>
+                      <span className="muted small">of {freeOf(w)}{heldOf(held, l.wineId) ? ` · ${heldOf(held, l.wineId)} reserved` : ""}</span>
                     </>
                   )}
                   <label className="sl-price">
@@ -392,7 +404,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
                 </div>
               </div>
             ))}
-            <AddWines have={new Set(draft.lines.map((l) => l.wineId))} onAdd={(w) => setDraft((d) => ({ ...d, lines: [...d.lines, lineFor(w)] }))} />
+            <AddWines have={new Set(draft.lines.map((l) => l.wineId))} held={held} onAdd={(w) => setDraft((d) => ({ ...d, lines: [...d.lines, lineFor(w)] }))} />
           </section>
 
           <p className="muted small sl-totals">
@@ -424,7 +436,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
         </section>
       )}
 
-      <Sheet draft={draft} prefs={prefs} wineById={wineById} hidden={mode === "edit"} />
+      <Sheet draft={draft} prefs={prefs} wineById={wineById} held={held} hidden={mode === "edit"} />
 
       {changed && (
         <div className="save-bar">
@@ -441,13 +453,13 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
 }
 
 /** Search the cellar and add a wine to the list. */
-function AddWines({ have, onAdd }: { have: Set<string>; onAdd: (w: Wine) => void }) {
+function AddWines({ have, held, onAdd }: { have: Set<string>; held: Map<string, Held>; onAdd: (w: Wine) => void }) {
   const { data } = useWorkbook();
   const [q, setQ] = useState("");
   const tokens = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const results = tokens.length
     ? data.wines
-        .filter((w) => w.qty > 0 && !have.has(w.wineId ?? ""))
+        .filter((w) => w.qty - heldOf(held, w.wineId ?? "") > 0 && !have.has(w.wineId ?? ""))
         .filter((w) => {
           const hay = [w.wineId, w.producer, w.name, w.vintage, w.region, w.location].join(" ").toLocaleLowerCase();
           return tokens.every((t) => hay.includes(t));
@@ -473,7 +485,7 @@ function AddWines({ have, onAdd }: { have: Set<string>; onAdd: (w: Wine) => void
               <span>
                 <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage}</span>
               </span>
-              <span className="pick-detail">{bottles(w.qty)}{w.price !== null ? ` · paid ${money(w.price)}` : ""}</span>
+              <span className="pick-detail">{bottles(w.qty - heldOf(held, w.wineId ?? ""))}{heldOf(held, w.wineId ?? "") ? " free" : ""}{w.price !== null ? ` · paid ${money(w.price)}` : ""}</span>
             </button>
           ))}
         </div>
@@ -483,9 +495,9 @@ function AddWines({ have, onAdd }: { have: Set<string>; onAdd: (w: Wine) => void
 }
 
 /** What the buyer sees (and what prints): grouped like the wine list, asking prices only. */
-function Sheet({ draft, prefs, wineById, hidden }: { draft: Draft; prefs: Prefs; wineById: Map<string, Wine>; hidden: boolean }) {
+function Sheet({ draft, prefs, wineById, held, hidden }: { draft: Draft; prefs: Prefs; wineById: Map<string, Wine>; held: Map<string, Held>; hidden: boolean }) {
   const entries = draft.lines
-    .map((l) => ({ wine: wineById.get(l.wineId), bottles: offered(l, wineById.get(l.wineId)) }))
+    .map((l) => ({ wine: wineById.get(l.wineId), bottles: offered(l, wineById.get(l.wineId), heldOf(held, l.wineId)) }))
     .filter((e): e is { wine: Wine; bottles: number } => !!e.wine && e.bottles > 0);
   const asking = new Map(draft.lines.map((l) => [l.wineId, priceNum(l.price)]));
   const sections = buildList(entries, "type");

@@ -34,6 +34,8 @@ import { readPurchases } from "./purchases";
 import { toPurchase, type Purchase } from "./purchasemodel";
 import { readSaleLists } from "./salelists";
 import { toSlRow, type SlRow } from "./salelistmodel";
+import { readReserves } from "./reserves";
+import { toRsRow, type RsRow } from "./reservemodel";
 
 export interface WorkbookData {
   file: DriveItem;
@@ -68,6 +70,8 @@ export interface WorkbookData {
   purchases: Purchase[];
   /** Wines on your sale lists (the "SaleLists" table; empty until the first list). */
   saleLists: SlRow[];
+  /** Bottles held back for tastings (the "Reserved" table; empty until the first). */
+  reserved: RsRow[];
 }
 
 export function describeError(e: unknown): string {
@@ -89,7 +93,7 @@ export function describeError(e: unknown): string {
 export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
   const wb = Workbook.reader(file.id);
   const start = performance.now();
-  const [inv, tas, hist, sold, drafts, settings, groups, bought, forSale, ...lists] = await Promise.all([
+  const [inv, tas, hist, sold, drafts, settings, groups, bought, forSale, held, ...lists] = await Promise.all([
     timed(() => wb.readTable(config.tables.inventory)),
     timed(() => wb.readTable(config.tables.tastings)),
     timed(() => readHistory(wb)),
@@ -99,6 +103,7 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
     timed(() => readGroupBuys(wb)),
     timed(() => readPurchases(wb)),
     timed(() => readSaleLists(wb)),
+    timed(() => readReserves(wb)),
     ...config.lists.map((n) => timed(() => wb.readNamedList(n))),
   ]);
   const invTable = toTable(inv.value.values);
@@ -116,6 +121,7 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
     groupBuys: rowsOf(groups.value).map(toGbRow).filter((r) => r.rowId && r.groupId),
     purchases: rowsOf(bought.value).map(toPurchase).filter((p) => p.purchaseId),
     saleLists: rowsOf(forSale.value).map(toSlRow).filter((r) => r.rowId && r.listId),
+    reserved: rowsOf(held.value).map(toRsRow).filter((r) => r.rowId && r.tastingId),
     file,
     wines: invTable.rows.map(toWine),
     tastings: tasTable.rows.map(toTasting),
@@ -132,6 +138,7 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
       { label: `Table "GroupBuys"${groups.value ? "" : " (not created yet)"}`, ms: groups.ms },
       { label: `Table "Purchases"${bought.value ? "" : " (not created yet)"}`, ms: bought.ms },
       { label: `Table "SaleLists"${forSale.value ? "" : " (not created yet)"}`, ms: forSale.ms },
+      { label: `Table "Reserved"${held.value ? "" : " (not created yet)"}`, ms: held.ms },
       { label: `${config.lists.length} dropdown lists (slowest)`, ms: Math.max(...lists.map((l) => l.ms)) },
     ],
     totalMs: Math.round(performance.now() - start),
@@ -168,6 +175,8 @@ interface Store {
   putPurchases(rows: Purchase[]): void;
   /** Replace the sale list rows after a write (writes return them all). */
   putSaleLists(rows: SlRow[]): void;
+  /** Replace the reserved rows after a write (writes return them all). */
+  putReserves(rows: RsRow[]): void;
   changeFile(): void;
 }
 
@@ -194,7 +203,7 @@ type Sync =
   | { state: "failed"; savedAt: number; message: string };
 
 /** Bump when WorkbookData changes shape, so an old offline copy is ignored. */
-const SNAPSHOT_VERSION = 8;
+const SNAPSHOT_VERSION = 9;
 
 function snapshotKey(): string {
   return `v${SNAPSHOT_VERSION}:${import.meta.env.MODE}:${msal.getActiveAccount()?.homeAccountId ?? "none"}`;
@@ -419,6 +428,7 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     putGroupBuys: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, groupBuys: rows } })),
     putPurchases: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, purchases: rows } })),
     putSaleLists: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, saleLists: rows } })),
+    putReserves: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, reserved: rows } })),
     changeFile: () => {
       storeItemId(null);
       void search();

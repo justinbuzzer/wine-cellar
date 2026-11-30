@@ -3,6 +3,7 @@ import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
 import WineSheet from "./WineSheet";
 import { ListModes } from "./SaleLists";
+import { useHeld } from "./Reserved";
 import { LOCATIONS } from "../locations";
 import { useWorkbook } from "../store";
 import { buildList, selectEntries, type GroupBy, type ListLocation } from "../winelist";
@@ -29,6 +30,7 @@ function loadSettings(): Settings {
 
 export default function WineList() {
   const { data } = useWorkbook();
+  const held = useHeld();
   const [s, setS] = useState<Settings>(loadSettings);
   const update = (p: Partial<Settings>) => setS((prev) => ({ ...prev, ...p }));
   const [open, setOpen] = useState<Wine | null>(null);
@@ -44,7 +46,11 @@ export default function WineList() {
     }
   }, [s]);
 
-  const entries = useMemo(() => selectEntries(data.wines, s.loc), [data.wines, s.loc]);
+  // Bottles reserved for a tasting aren't on the list.
+  const entries = useMemo(
+    () => selectEntries(data.wines, s.loc, new Map([...held].map(([id, h]) => [id, h.total]))),
+    [data.wines, s.loc, held],
+  );
   const sections = useMemo(() => buildList(entries, s.groupBy), [entries, s.groupBy]);
   const bottleTotal = entries.reduce((n, e) => n + e.bottles, 0);
   const today = new Date().toLocaleDateString("en-SG", { day: "numeric", month: "long", year: "numeric" });

@@ -20,8 +20,11 @@ import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
 import type { Purchase } from "../purchasemodel";
 import { spotHref } from "./Storage";
+import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Reserved";
+import { freeOf, heldText, type Cut, type Held, type RsRow } from "../reservemodel";
+import { restoreReserved, trimReserved } from "../reserves";
 
-type Dialog = null | "open" | "add" | "remove" | "arrived" | "sell";
+type Dialog = null | "open" | "add" | "remove" | "arrived" | "sell" | "reserve";
 
 const money = (n: number | null) => formatPrice(n === null ? null : Math.round(n * 100) / 100, config.currency);
 
@@ -54,7 +57,7 @@ function FromSpot({ w, loc, value, onChange }: { w: Wine; loc: Location; value: 
 }
 
 export default function WineDetail({ id }: { id: string }) {
-  const { data, putWine, putOpening, removeOpening, putSale, removeSale, putPurchases, putGroupBuys } = useWorkbook();
+  const { data, putWine, putOpening, removeOpening, putSale, removeSale, putPurchases, putGroupBuys, putReserves } = useWorkbook();
   const toast = useToast();
   const resolveSpot = useResolveSpot();
   const [busy, setBusy] = useState(false);
@@ -65,6 +68,7 @@ export default function WineDetail({ id }: { id: string }) {
   const [justOpened, setJustOpened] = useState(false);
   const [logoOpen, setLogoOpen] = useState(false);
   const logos = useLogos();
+  const held = useHeld().get(id);
 
   const wine = data.wines.find((w) => w.wineId === id);
   if (!wine) {
@@ -80,6 +84,31 @@ export default function WineDetail({ id }: { id: string }) {
   const hasLocations = wine.kc !== null && wine.home !== null;
   const at = (l: Location) => (l === "Home" ? wine.home ?? 0 : wine.kc ?? 0);
   const stocked = LOCATIONS.filter((l) => at(l) > 0);
+  /** Bottles not reserved for a tasting. */
+  const free = freeOf(wine, held);
+
+  /**
+   * After bottles leave: tastings give up what's now more than you have, or (opened
+   * for one) that tasting gives up a bottle. Returns the rows to show, what was taken
+   * off (for Undo) and a sentence for the message.
+   */
+  async function trimFor(w: Wine, forId: string | null): Promise<{ rows: RsRow[] | null; cuts: Cut[]; text: string }> {
+    const none = { rows: null, cuts: [] as Cut[], text: "" };
+    if (!held) return none;
+    const keep = forId ? Math.min(held.total - 1, w.qty) : w.qty;
+    if (held.total <= keep) return none;
+    try {
+      const r = await trimReserved(itemId, [{ wineId: id, keep, first: forId ?? undefined }]);
+      const lines = forId ? [] : cutText(r.cuts, data.reserved, w);
+      return { rows: r.rows, cuts: r.cuts, text: lines.length ? ` ${lines.join(". ")}.` : "" };
+    } catch (e) {
+      return { ...none, text: ` The reserved bottles couldn't be updated: ${describeError(e)}` };
+    }
+  }
+  /** Undo: the bottles go back on their tastings. */
+  const putBack = async (cuts: Cut[]) => {
+    if (cuts.length) putReserves(await restoreReserved(itemId, cuts));
+  };
 
   /** Runs a write, updates the app, and offers Undo when possible. */
   async function act(op: () => Promise<Wine>, message: string, undo?: () => Promise<Wine>) {
@@ -114,14 +143,16 @@ export default function WineDetail({ id }: { id: string }) {
     setBusy(true);
     try {
       const res = await removeBottles(itemId, id, r);
+      const t = await trimFor(res.wine, null);
       putWine(res.wine);
+      if (t.rows) putReserves(t.rows);
       if (res.purchases) putPurchases(res.purchases);
       setDialog(null);
       const what = `Removed ${bottles(r.n)} from ${r.loc}`;
       toast({
         text: res.logError
           ? `${what}, but the change couldn't be recorded: ${describeError(res.logError)}`
-          : `${what}${res.purchaseId ? " and from your purchases" : ""}.`,
+          : `${what}${res.purchaseId ? " and from your purchases" : ""}.${t.text}`,
         error: !!res.logError,
         action: {
           label: "Undo",
@@ -130,6 +161,7 @@ export default function WineDetail({ id }: { id: string }) {
               const u = await undoRemove(itemId, id, r, res);
               putWine(u.wine);
               if (u.purchases) putPurchases(u.purchases);
+              await putBack(t.cuts);
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -144,11 +176,14 @@ export default function WineDetail({ id }: { id: string }) {
     }
   };
 
-  const open = async (l: Location, date: string, occasion: string, spot: string | null) => {
+  const open = async (l: Location, date: string, occasion: string, spot: string | null, forId: string | null) => {
     setBusy(true);
     try {
       const res = await openBottle(itemId, id, l, { date, occasion, spot });
+      const t = await trimFor(res.wine, forId);
+      const forName = forId ? held?.by.find((b) => b.id === forId)?.name : undefined;
       putWine(res.wine);
+      if (t.rows) putReserves(t.rows);
       if (res.opening) putOpening(res.opening);
       setJustOpened(true);
       setDialog(null);
@@ -156,7 +191,7 @@ export default function WineDetail({ id }: { id: string }) {
       toast({
         text: res.logError
           ? `Opened a bottle from ${l}, but it couldn't be added to the bottle history: ${describeError(res.logError)}`
-          : `Opened a bottle from ${l}. Enjoy!`,
+          : `Opened a bottle from ${l}${forName ? ` for ${forName}` : ""}. Enjoy!${t.text}`,
         error: !!res.logError,
         action: {
           label: "Undo",
@@ -164,6 +199,7 @@ export default function WineDetail({ id }: { id: string }) {
             try {
               putWine(await undoOpen(itemId, id, l, openId, spot));
               if (openId) removeOpening(openId);
+              await putBack(t.cuts);
               setJustOpened(false);
               toast({ text: "Undone." });
             } catch (e) {
@@ -183,14 +219,16 @@ export default function WineDetail({ id }: { id: string }) {
     setBusy(true);
     try {
       const res = await sellBottles(itemId, id, l, d, spot);
+      const t = await trimFor(res.wine, null);
       putWine(res.wine);
+      if (t.rows) putReserves(t.rows);
       if (res.sale) putSale(res.sale);
       setDialog(null);
       const saleId = res.sale?.saleId ?? null;
       toast({
         text: res.logError
           ? `Took ${bottles(d.bottles)} off ${l}, but the sale couldn't be recorded: ${describeError(res.logError)}`
-          : `Sold ${bottles(d.bottles)} from ${l}.`,
+          : `Sold ${bottles(d.bottles)} from ${l}.${t.text}`,
         error: !!res.logError,
         action: {
           label: "Undo",
@@ -198,6 +236,7 @@ export default function WineDetail({ id }: { id: string }) {
             try {
               putWine(await undoSale(itemId, id, l, d.bottles, saleId, spot));
               if (saleId) removeSale(saleId);
+              await putBack(t.cuts);
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -283,6 +322,12 @@ export default function WineDetail({ id }: { id: string }) {
             Inventory table to track bottles by location.
           </p>
         )}
+        {held && (
+          <div className="ws-tags held-tags">
+            <ReservedTags wine={wine} />
+            <span className="ws-tag">{free} free</span>
+          </div>
+        )}
         {hasLocations && wine.qty > 0 && (isSetUp(data.layout, "K Cellars") || isSetUp(data.layout, "Home") || wine.kcSpots || wine.homeSpots) && (
           <div className="where">
             <h3>Where</h3>
@@ -319,6 +364,7 @@ export default function WineDetail({ id }: { id: string }) {
                 <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("add")}>+ Add bottles</button>
                 <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("remove")}>− Remove</button>
                 <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}>⇄ Move</button>
+                <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}>🔒 Reserve</button>
                 <button role="menuitem" onClick={() => go(`edit/${id}`)}>✎ Edit details</button>
               </div>
             )}
@@ -422,10 +468,14 @@ export default function WineDetail({ id }: { id: string }) {
           at={at}
           busy={busy}
           firstTime={!data.hasHistory}
+          held={held}
+          free={free}
           onClose={() => setDialog(null)}
-          onOpen={(l, date, occasion, spot) => void open(l, date, occasion, spot)}
+          onOpen={(l, date, occasion, spot, forId) => void open(l, date, occasion, spot, forId)}
         />
       )}
+
+      {dialog === "reserve" && <ReserveSheet wine={wine} onClose={() => setDialog(null)} />}
 
       {dialog === "sell" && (
         <SellDialog
@@ -436,6 +486,8 @@ export default function WineDetail({ id }: { id: string }) {
           firstTime={!data.hasSales}
           lastBought={wine.yearPurchased ?? lastBoughtYear(data.sales, id)}
           boughtFromList={wine.yearPurchased !== null}
+          held={held}
+          free={free}
           onClose={() => setDialog(null)}
           onSell={(l, d, spot) => void sell(l, d, spot)}
         />
@@ -531,6 +583,8 @@ function OpenDialog({
   at,
   busy,
   firstTime,
+  held,
+  free,
   onClose,
   onOpen,
 }: {
@@ -539,13 +593,21 @@ function OpenDialog({
   at: (l: Location) => number;
   busy: boolean;
   firstTime: boolean;
+  held: Held | undefined;
+  free: number;
   onClose: () => void;
-  onOpen: (l: Location, date: string, occasion: string, spot: string | null) => void;
+  onOpen: (l: Location, date: string, occasion: string, spot: string | null, forId: string | null) => void;
 }) {
   const [from, setFrom] = useState<Location>(stocked.includes("Home") ? "Home" : stocked[0]);
   const [spot, setSpot] = useState<string | null>(() => firstSpot(wine, from));
   const [date, setDate] = useState(todayIso());
   const [occasion, setOccasion] = useState("");
+  /** Opening it for one of its tastings (that tasting gives up the bottle). */
+  const [forId, setForId] = useState<string | null>(null);
+  const allHeld = !!held && free === 0;
+  /** The tasting's name goes in the occasion. */
+  const occ = (name: string) => (occasion.trim() ? `${name} · ${occasion.trim()}` : name);
+  const forName = held?.by.find((b) => b.id === forId)?.name;
   return (
     <Modal title="Open a bottle" onClose={onClose}>
       {stocked.length > 1 ? (
@@ -580,13 +642,42 @@ function OpenDialog({
           onChange={(e) => setOccasion(e.target.value)}
         />
       </label>
+      {held && !allHeld && (
+        <div className="field">
+          <span>For a tasting</span>
+          <div className="chips" role="radiogroup" aria-label="For a tasting">
+            {held.by.map((b) => (
+              <button key={b.id} type="button" role="radio" aria-checked={forId === b.id} className={forId === b.id ? "chip-btn on" : "chip-btn"} onClick={() => setForId(forId === b.id ? null : b.id)}>
+                🔒 {b.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {allHeld && (
+        <p className="rs-warn">
+          🔒 {wine.qty === 1 ? "This bottle is" : wine.qty === 2 ? "Both bottles are" : `All ${wine.qty} bottles are`} reserved for {heldText(held)}.
+        </p>
+      )}
       {firstTime && (
         <p className="muted small">This first bottle also adds an "Opened" sheet to your workbook to keep the history.</p>
       )}
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => onOpen(from, date, occasion, spot)}>
-          {busy ? "Saving…" : `🍷 Open from ${from}`}
-        </button>
+        {allHeld ? (
+          <>
+            {held.by.map((b, i) => (
+              <button key={b.id} className={i === 0 ? "primary" : ""} disabled={busy} onClick={() => onOpen(from, date, occ(b.name), spot, b.id)}>
+                {busy ? "Saving…" : `🍷 Open for ${b.name}`}
+              </button>
+            ))}
+            <button disabled={busy} onClick={() => onOpen(from, date, occasion, spot, null)}>Open anyway</button>
+            <button className="link" disabled={busy} onClick={onClose}>Cancel</button>
+          </>
+        ) : (
+          <button className="primary" disabled={busy} onClick={() => onOpen(from, date, forName ? occ(forName) : occasion, spot, forName ? forId : null)}>
+            {busy ? "Saving…" : forName ? `🍷 Open for ${forName}` : `🍷 Open from ${from}`}
+          </button>
+        )}
       </div>
     </Modal>
   );
@@ -607,9 +698,13 @@ function SellDialog({
   firstTime,
   lastBought,
   boughtFromList,
+  held: reserved,
+  free,
   onClose,
   onSell,
 }: {
+  held: Held | undefined;
+  free: number;
   boughtFromList: boolean;
   wine: Wine;
   stocked: Location[];
@@ -735,13 +830,18 @@ function SellDialog({
           {held !== null && <> · kept {formatHeld(held).toLowerCase()}</>}
         </p>
       )}
+      {reserved && count > free && (
+        <p className="rs-warn">
+          🔒 {count === 1 ? "This bottle is" : count - free === count ? `All ${count} are` : `${count - free} of these ${count} are`} reserved for {heldText(reserved)}.
+        </p>
+      )}
       <p className="muted small">
         Sales aren't added to the bottle history.
         {firstTime && ' This first sale also adds a "Sold" sheet to your workbook.'}
       </p>
       <div className="actions">
         <button className="primary" disabled={busy || max === 0} onClick={submit}>
-          {busy ? "Saving…" : `💰 Sell ${bottles(count)}`}
+          {busy ? "Saving…" : reserved && count > free ? "💰 Sell anyway" : `💰 Sell ${bottles(count)}`}
         </button>
       </div>
     </Modal>

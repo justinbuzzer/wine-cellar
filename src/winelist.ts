@@ -40,11 +40,20 @@ export function bottlesAt(w: Wine, loc: ListLocation): number {
   return loc === "Home" ? w.home : w.kc;
 }
 
-/** Wines in stock at the location; not-yet-arrived wines are left out. */
-export function selectEntries(wines: Wine[], loc: ListLocation): ListEntry[] {
+/**
+ * Wines in stock at the location; not-yet-arrived wines are left out, and so are
+ * bottles reserved for a tasting (`reserved`: WineID → bottles). Reserved bottles
+ * aren't kept anywhere in particular, so at one location they're taken from the
+ * other location's bottles first.
+ */
+export function selectEntries(wines: Wine[], loc: ListLocation, reserved?: Map<string, number>): ListEntry[] {
   return wines
     .filter((w) => w.status !== "NYA")
-    .map((wine) => ({ wine, bottles: bottlesAt(wine, loc) }))
+    .map((wine) => {
+      const here = bottlesAt(wine, loc);
+      const r = reserved?.get(wine.wineId ?? "") ?? 0;
+      return { wine, bottles: Math.max(0, here - Math.max(0, r - (wine.qty - here))) };
+    })
     .filter((e) => e.bottles > 0);
 }
 

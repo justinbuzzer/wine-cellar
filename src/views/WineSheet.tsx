@@ -13,6 +13,7 @@ import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
 import { spotHref } from "./Storage";
 import { formatDay } from "./WineDetail";
+import { ReservedTags } from "./Reserved";
 
 /** `linkWhere`: the box and rack tags open that box (off in full screen, so tapping one doesn't leave it). */
 export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: Wine; onClose: () => void; linkWhere?: boolean }) {
@@ -103,6 +104,7 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
               ];
             })
           )}
+          <ReservedTags wine={wine} link={linkWhere} />
         </div>
 
         {(shown.length > 0 || wine.remarks) && (
