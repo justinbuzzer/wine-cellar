@@ -144,6 +144,8 @@ export function vintageLabel(t: Pick<Tasting, "vintage" | "name">): string {
 export interface ProducerWine {
   /** The wine's name after the producer. */
   name: string;
+  /** Red, White, Sparkling… (from the cellar wine, else the notes), or null. */
+  type: string | null;
   notes: Tasting[];
   best: number | null;
 }
@@ -191,8 +193,9 @@ export function relatedNotes(wine: Wine, tastings: Tasting[], wines: Wine[]): Re
       } else other.push(t);
       continue;
     }
-    const g = groups.get(key) ?? { name: nameAfterProducer(src.name, producer), notes: [], best: null };
+    const g = groups.get(key) ?? { name: nameAfterProducer(src.name, producer), type: null, notes: [], best: null };
     g.notes.push(t);
+    if (!g.type) g.type = linked?.type ?? t.type ?? null;
     if (t.score !== null && (g.best === null || t.score > g.best)) g.best = t.score;
     groups.set(key, g);
   }

@@ -503,7 +503,7 @@ export default function WineDetail({ id }: { id: string }) {
               <div className="wd-rel-list">
                 {related.sameProducer.map((g) => (
                   <div key={`${g.name}-${g.notes[0]?.tastingId}`} className="wd-rel-group">
-                    <span className="wd-rel-name">{g.name}</span>
+                    <span className="wd-rel-name"><TypeDot type={g.type} /> {g.name}</span>
                     <span className="wd-rel-chips">
                       {g.notes.map((t) => (
                         <a key={t.tastingId} className="chip-btn wd-rel-chip" href={href(`note/${t.tastingId}`)}>
