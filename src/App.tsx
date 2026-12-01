@@ -73,7 +73,6 @@ const TABS = [
   { path: "overview", label: "Overview" },
   { path: "list", label: "Wine list" },
   { path: "groupbuys", label: "Group Buys" },
-  { path: "blind", label: "Blind" },
   { path: "settings", label: "Settings" },
 ];
 
@@ -122,13 +121,6 @@ function TabIcon({ path }: { path: string }) {
           <path d="M16.2 14.6c2.7.1 4.4 1.9 4.8 5.4" />
         </g>
       )}
-      {path === "blind" && (
-        <g {...p}>
-          <circle cx="6.8" cy="14" r="3.6" />
-          <circle cx="17.2" cy="14" r="3.6" />
-          <path d="M10.4 13.6c1-.7 2.2-.7 3.2 0M3.2 13l1.6-6.2h2.4M20.8 13l-1.6-6.2h-2.4" />
-        </g>
-      )}
     </svg>
   );
 }
@@ -158,7 +150,7 @@ function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
   const section =
     route[0] === "wine" || route[0] === "add" || route[0] === "edit" || route[0] === "purchase" || route[0] === "sell" || route[0] === "stocktake" || route[0] === "storage" || !route[0]
       ? "cellar"
-      : route[0] === "note"
+      : route[0] === "note" || route[0] === "blind"
         ? "notes"
         : route[0] === "history" || route[0] === "producers" || route[0] === "sales"
           ? "overview"
@@ -245,7 +237,7 @@ function Routes() {
     case "groupbuys":
       return <GroupBuys key={`${arg ?? ""}-${sub ?? ""}`} view={arg} arg={sub} />;
     case "sell":
-      return <SellForm key={arg ?? "sell"} preselect={arg} />;
+      return <SellForm key={`${arg ?? "sell"}-${sub ?? ""}`} preselect={arg} fromWine={sub === "wine" ? arg : undefined} />;
     case "stocktake":
       return <Stocktake key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}-${extra ?? ""}`} step={arg} arg={sub} spot={subArg} from={extra} />;
     case "settings":

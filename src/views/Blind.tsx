@@ -1,4 +1,4 @@
-// The Blind tab: how your blind guesses have gone — grape, country, region and
+// Notes › Blind: how your blind guesses have gone — grape, country, region and
 // vintage hit rates, each dinner, the grapes you get (and mix up), your vintage
 // tendency, and every blind wine. Made from finished notes tasted blind.
 
@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { blindStats, type FieldStat } from "../blindmodel";
 import { href } from "../router";
 import { useWorkbook } from "../store";
+import { NotesModes } from "./Notes";
 
 const pct = (f: FieldStat) => (f.marked ? `${Math.round((f.hits / f.marked) * 100)}%` : "–");
 const day = (iso: string | null) =>
@@ -26,6 +27,7 @@ export default function Blind() {
   if (!s.wines) {
     return (
       <div className="page">
+        <NotesModes on="blind" />
         <h2>Blind tastings</h2>
         <section className="card">
           <p className="muted">No blind tastings with guesses yet. Start one with 🕶️ on a new note.</p>
@@ -37,6 +39,7 @@ export default function Blind() {
   const v = s.fields.Vintage;
   return (
     <div className="page blind-page">
+      <NotesModes on="blind" />
       <h2>Blind tastings</h2>
       <p className="muted small bl-sub">
         {s.wines} wine{s.wines === 1 ? "" : "s"} · {s.dinners} tasting{s.dinners === 1 ? "" : "s"}

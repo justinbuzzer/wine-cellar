@@ -92,7 +92,8 @@ export function presetAsking(prices: Record<string, number>) {
   asked = prices;
 }
 
-export default function SellForm({ preselect }: { preselect?: string }) {
+/** #/sell, #/sell/<ids> (picked in the Cellar or a sale list), or #/sell/<id>/wine (from a wine's page: Back and Done return to it). */
+export default function SellForm({ preselect, fromWine }: { preselect?: string; fromWine?: string }) {
   const { data, putWine, putSale, removeSale } = useWorkbook();
   const toast = useToast();
   const held = useHeld();
@@ -252,7 +253,7 @@ export default function SellForm({ preselect }: { preselect?: string }) {
 
   return (
     <>
-      <a className="back" href={href("cellar")}>← Cellar</a>
+      <a className="back" href={href(fromWine ? `wine/${fromWine}` : "cellar")}>{fromWine ? "← Back to the wine" : "← Cellar"}</a>
       {restored && !finished && (
         <div className="notice">
           Restored your unsaved sale. <button className="link" onClick={discard}>Discard it</button>
@@ -311,7 +312,7 @@ export default function SellForm({ preselect }: { preselect?: string }) {
           {finished ? (
             <div className="purchase-done">
               <button onClick={discard}>Sell more</button>
-              <button className="primary" onClick={() => { discard(); go("cellar"); }}>Done: back to Cellar</button>
+              <button className="primary" onClick={() => { discard(); go(fromWine ? `wine/${fromWine}` : "cellar"); }}>{fromWine ? "Done: back to the wine" : "Done: back to Cellar"}</button>
             </div>
           ) : (
             <button className="primary" disabled={busy || pending.length === 0} onClick={() => void sellAll()}>

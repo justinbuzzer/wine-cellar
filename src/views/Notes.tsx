@@ -64,6 +64,7 @@ export default function Notes() {
 
   return (
     <>
+      <NotesModes on="notes" />
       <FilterHeader
         id="notes"
         watch={JSON.stringify(f)}
@@ -342,5 +343,15 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
       {showTaste && <p className="tasting-text clamp"><span className="muted">Palate:</span> <Hl text={t.taste} words={words} /></p>}
       {showNote && <p className="tasting-text clamp"><Hl text={t.note} words={words} /></p>}
     </a>
+  );
+}
+
+/** Notes and your blind-tasting results, one switch at the top of each (like the Wine list's). */
+export function NotesModes({ on }: { on: "notes" | "blind" }) {
+  return (
+    <div className="seg list-modes" role="group" aria-label="Notes or blind results">
+      <button className={on === "notes" ? "on" : ""} onClick={() => go("notes")}>Notes</button>
+      <button className={on === "blind" ? "on" : ""} onClick={() => go("blind")}>Blind</button>
+    </div>
   );
 }

@@ -13,8 +13,7 @@ import { bottles, Modal, Stepper, TypeDot, useToast } from "../ui";
 import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { producerKey } from "../producers";
-import { sellBottles, undoSale, type SaleDetails } from "../sales";
-import { formatHeld, formatPct, heldYears, lastBoughtYear, newestSales, saleMoney } from "../salesmodel";
+import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../salesmodel";
 import { isSetUp, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
 import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
@@ -25,7 +24,7 @@ import { freeOf, heldText, type Cut, type Held, type OpenMark, type RsRow } from
 import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../reserves";
 import { notesForWine, relatedNotes, vintageLabel } from "../winenotes";
 
-type Dialog = null | "open" | "adjust" | "arrived" | "sell" | "reserve";
+type Dialog = null | "open" | "adjust" | "arrived" | "reserve";
 
 const money = (n: number | null) => formatPrice(n === null ? null : Math.round(n * 100) / 100, config.currency);
 
@@ -58,7 +57,7 @@ function FromSpot({ w, loc, value, onChange }: { w: Wine; loc: Location; value: 
 }
 
 export default function WineDetail({ id }: { id: string }) {
-  const { data, putWine, putOpening, removeOpening, putSale, removeSale, putPurchases, putGroupBuys, putReserves } = useWorkbook();
+  const { data, putWine, putOpening, removeOpening, putPurchases, putGroupBuys, putReserves } = useWorkbook();
   const toast = useToast();
   const resolveSpot = useResolveSpot();
   const [busy, setBusy] = useState(false);
@@ -220,41 +219,6 @@ export default function WineDetail({ id }: { id: string }) {
     }
   };
 
-  const sell = async (l: Location, d: SaleDetails, spot: string | null) => {
-    setBusy(true);
-    try {
-      const res = await sellBottles(itemId, id, l, d, spot);
-      const t = await trimFor(res.wine, null);
-      putWine(res.wine);
-      if (t.rows) putReserves(t.rows);
-      if (res.sale) putSale(res.sale);
-      setDialog(null);
-      const saleId = res.sale?.saleId ?? null;
-      toast({
-        text: res.logError
-          ? `Took ${bottles(d.bottles)} off ${l}, but the sale couldn't be recorded: ${describeError(res.logError)}`
-          : `Sold ${bottles(d.bottles)} from ${l}.${t.text}`,
-        error: !!res.logError,
-        action: {
-          label: "Undo",
-          run: async () => {
-            try {
-              putWine(await undoSale(itemId, id, l, d.bottles, saleId, spot));
-              if (saleId) removeSale(saleId);
-              await putBack(t);
-              toast({ text: "Undone." });
-            } catch (e) {
-              toast({ text: describeError(e), error: true });
-            }
-          },
-        },
-      });
-    } catch (e) {
-      toast({ text: describeError(e), error: true });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const opened = newestOpenings(data.history.filter((o) => o.wineId === id));
   const sold = newestSales(data.sales.filter((s) => s.wineId === id));
@@ -362,7 +326,7 @@ export default function WineDetail({ id }: { id: string }) {
           ) : (
             <button className="primary" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("open")}>🍷 Open a bottle</button>
           )}
-          <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("sell")}>💰 Sell</button>
+          <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => go(`sell/${id}/wine`)}>💰 Sell</button>
           <div className="more-wrap">
             <button aria-expanded={more} aria-haspopup="menu" onClick={() => setMore((m) => !m)}>⋯ More</button>
             {more && (
@@ -529,22 +493,6 @@ export default function WineDetail({ id }: { id: string }) {
       )}
 
       {dialog === "reserve" && <ReserveSheet wine={wine} onClose={() => setDialog(null)} />}
-
-      {dialog === "sell" && (
-        <SellDialog
-          wine={wine}
-          stocked={stocked}
-          at={at}
-          busy={busy}
-          firstTime={!data.hasSales}
-          lastBought={wine.yearPurchased ?? lastBoughtYear(data.sales, id)}
-          boughtFromList={wine.yearPurchased !== null}
-          held={held}
-          free={free}
-          onClose={() => setDialog(null)}
-          onSell={(l, d, spot) => void sell(l, d, spot)}
-        />
-      )}
 
       {dialog === "adjust" && (
         <AdjustDialog
@@ -723,171 +671,6 @@ function OpenDialog({
             {busy ? "Saving…" : forName ? `🍷 Open for ${forName}` : `🍷 Open from ${from}`}
           </button>
         )}
-      </div>
-    </Modal>
-  );
-}
-
-const priceValue = (s: string): number | null => {
-  const t = s.replace(/[^0-9.]/g, "");
-  if (!t) return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
-
-function SellDialog({
-  wine,
-  stocked,
-  at,
-  busy,
-  firstTime,
-  lastBought,
-  boughtFromList,
-  held: reserved,
-  free,
-  onClose,
-  onSell,
-}: {
-  held: Held | undefined;
-  free: number;
-  boughtFromList: boolean;
-  wine: Wine;
-  stocked: Location[];
-  at: (l: Location) => number;
-  busy: boolean;
-  firstTime: boolean;
-  lastBought: number | null;
-  onClose: () => void;
-  onSell: (l: Location, d: SaleDetails, spot: string | null) => void;
-}) {
-  const [from, setFrom] = useState<Location>(stocked.includes("K Cellars") ? "K Cellars" : stocked[0]);
-  const [spot, setSpot] = useState<string | null>(() => firstSpot(wine, from));
-  const [n, setN] = useState(1);
-  const [sale, setSale] = useState("");
-  const [bought, setBought] = useState(wine.price !== null ? String(wine.price) : "");
-  const [date, setDate] = useState(todayIso());
-  const [boughtIn, setBoughtIn] = useState(lastBought !== null ? String(lastBought) : "");
-  const [buyer, setBuyer] = useState("");
-  const [notes, setNotes] = useState("");
-  const [tried, setTried] = useState(false);
-
-  const max = at(from);
-  const count = Math.min(n, max);
-  const salePrice = priceValue(sale);
-  const boughtPrice = priceValue(bought);
-  const boughtYear = /^\d{4}$/.test(boughtIn.trim()) ? Number(boughtIn.trim()) : null;
-  const yearOk = boughtIn.trim() === "" || (boughtYear !== null && boughtYear >= 1900);
-  const tooLate = boughtYear !== null && boughtYear > Number(date.slice(0, 4));
-  const preview = salePrice !== null
-    ? saleMoney({
-        saleId: "", date, wineId: null, producer: null, name: null, vintage: null, type: null, from, bottles: count,
-        salePrice, boughtPrice, boughtYear: yearOk && !tooLate ? boughtYear : null, buyer: null, notes: null,
-      })
-    : null;
-  const held = yearOk && !tooLate && boughtYear !== null ? heldYears({ date, boughtYear }) : null;
-
-  const submit = () => {
-    setTried(true);
-    if (salePrice === null || !yearOk || tooLate) return;
-    onSell(from, { bottles: count, date, salePrice, boughtPrice, boughtYear, buyer, notes }, spot);
-  };
-
-  return (
-    <Modal title="Sell bottles" onClose={onClose}>
-      {stocked.length > 1 ? (
-        <div className="seg">
-          {stocked.map((l) => (
-            <button
-              key={l}
-              className={l === from ? "on" : ""}
-              onClick={() => {
-                setFrom(l);
-                setSpot(firstSpot(wine, l));
-                setN(1);
-              }}
-            >
-              {l} ({at(l)})
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="muted">From {from} ({bottles(max)})</p>
-      )}
-      <FromSpot w={wine} loc={from} value={spot} onChange={setSpot} />
-      {max > 1 && <Stepper value={count} min={1} max={max} onChange={setN} />}
-      <div className="row-2">
-        <label className="field">
-          <span>Sold for, per bottle (S$)</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={sale}
-            placeholder="e.g. 180"
-            aria-invalid={tried && salePrice === null}
-            onChange={(e) => setSale(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Paid, per bottle (S$)</span>
-          <input type="text" inputMode="decimal" value={bought} placeholder="unknown" onChange={(e) => setBought(e.target.value)} />
-        </label>
-      </div>
-      <div className="row-2">
-        <label className="field">
-          <span>Date sold</span>
-          <input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value || todayIso())} />
-        </label>
-        <label className="field">
-          <span>Year bought{boughtFromList && boughtIn === String(lastBought) ? " (from the wine list)" : " (optional)"}</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={4}
-            value={boughtIn}
-            placeholder="e.g. 2016"
-            aria-invalid={tried && (!yearOk || tooLate)}
-            onChange={(e) => setBoughtIn(e.target.value.replace(/\D/g, ""))}
-          />
-        </label>
-      </div>
-      <label className="field">
-        <span>Buyer or where (optional)</span>
-        <input type="text" value={buyer} placeholder="e.g. a friend, auction house, shop" onChange={(e) => setBuyer(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Notes (optional)</span>
-        <input type="text" value={notes} placeholder="e.g. fees, condition" onChange={(e) => setNotes(e.target.value)} />
-      </label>
-
-      {tried && salePrice === null && <p className="form-errors">Enter the price you sold each bottle for.</p>}
-      {tried && !yearOk && <p className="form-errors">Write the year bought as four digits, e.g. 2016.</p>}
-      {tried && tooLate && <p className="form-errors">The year bought is after the year sold.</p>}
-
-      {preview && (
-        <p className="sell-preview">
-          <strong>{money(preview.revenue)}</strong> for {bottles(count)}
-          {preview.gain !== null && (
-            <>
-              {" · "}
-              {preview.gain >= 0 ? "gain" : "loss"} {money(Math.abs(preview.gain))} ({formatPct(preview.pct)})
-            </>
-          )}
-          {held !== null && <> · kept {formatHeld(held).toLowerCase()}</>}
-        </p>
-      )}
-      {reserved && count > free && (
-        <p className="rs-warn">
-          🔒 {count === 1 ? "This bottle is" : count - free === count ? `All ${count} are` : `${count - free} of these ${count} are`} reserved for {heldText(reserved)}.
-        </p>
-      )}
-      <p className="muted small">
-        Sales aren't added to the bottle history.
-        {firstTime && ' This first sale also adds a "Sold" sheet to your workbook.'}
-      </p>
-      <div className="actions">
-        <button className="primary" disabled={busy || max === 0} onClick={submit}>
-          {busy ? "Saving…" : reserved && count > free ? "💰 Sell anyway" : `💰 Sell ${bottles(count)}`}
-        </button>
       </div>
     </Modal>
   );
