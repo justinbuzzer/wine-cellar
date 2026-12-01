@@ -7,7 +7,7 @@ import { shortName, type Tasting, type Wine } from "../data";
 import { ProducerLogo } from "../logos";
 import { parseNote } from "../notesmodel";
 import { useWorkbook } from "../store";
-import { notesForWine } from "../winenotes";
+import { notesForWine, vintageLabel } from "../winenotes";
 import { LOCATIONS } from "../locations";
 import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
@@ -18,7 +18,7 @@ import { ReservedTags } from "./Reserved";
 /** `linkWhere`: the box and rack tags open that box (off in full screen, so tapping one doesn't leave it). */
 export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: Wine; onClose: () => void; linkWhere?: boolean }) {
   const { data } = useWorkbook();
-  const notes = useMemo(() => notesForWine(wine, data.tastings), [wine, data.tastings]);
+  const notes = useMemo(() => notesForWine(wine, data.tastings, data.wines), [wine, data.tastings, data.wines]);
   const sheet = useRef<HTMLDivElement>(null);
   const startY = useRef<number | null>(null);
   const [drag, setDrag] = useState(0);
@@ -172,7 +172,7 @@ function SheetNote({ t, open: startOpen, showVintage }: { t: Tasting; open: bool
     <div className="sheet-note">
       <button className="sheet-note-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="muted small">
-          {showVintage && <strong className="sheet-note-vintage">{t.vintage ?? "NV"}</strong>}
+          {showVintage && <strong className="sheet-note-vintage">{vintageLabel(t)}</strong>}
           {showVintage && " · "}
           {when || "Undated"}
         </span>

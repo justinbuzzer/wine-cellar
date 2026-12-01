@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { config } from "../config";
-import { formatPrice, norm, shortName, type Tasting, type Wine } from "../data";
+import { formatPrice, shortName, type Tasting, type Wine } from "../data";
 import { adjustBottles, markArrived } from "../inventory";
 import { arriveGroupBuyWines } from "../groupbuys";
 import { openBottle, undoOpen } from "../history";
@@ -23,9 +23,9 @@ import { spotHref } from "./Storage";
 import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Reserved";
 import { freeOf, heldText, type Cut, type Held, type OpenMark, type RsRow } from "../reservemodel";
 import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../reserves";
-import { relatedNotes, vintageLabel } from "../winenotes";
+import { notesForWine, relatedNotes, vintageLabel } from "../winenotes";
 
-type Dialog = null | "open" | "add" | "remove" | "arrived" | "sell" | "reserve";
+type Dialog = null | "open" | "adjust" | "arrived" | "sell" | "reserve";
 
 const money = (n: number | null) => formatPrice(n === null ? null : Math.round(n * 100) / 100, config.currency);
 
@@ -259,15 +259,10 @@ export default function WineDetail({ id }: { id: string }) {
   const opened = newestOpenings(data.history.filter((o) => o.wineId === id));
   const sold = newestSales(data.sales.filter((s) => s.wineId === id));
 
-  const linked = data.tastings.filter((t) => t.wineId === id);
-  // Notes on other vintages and on the producer's other wines (and unlinked notes on this one).
+  // This wine's notes and other vintages (the same matching as the Wine list sheet and note pages),
+  // and the producer's other wines.
+  const { linked, likely, otherVintages, otherAverage } = notesForWine(wine, data.tastings, data.wines);
   const related = relatedNotes(wine, data.tastings, data.wines);
-  const likely = [
-    ...related.likely,
-    ...data.tastings.filter(
-      (t) => !t.wineId && !related.likely.includes(t) && norm(t.name) === norm(wine.name) && String(t.vintage) === String(wine.vintage),
-    ),
-  ];
   const producerNotes = related.sameProducer.reduce((s, g) => s + g.notes.length, 0);
 
   return (
@@ -372,8 +367,8 @@ export default function WineDetail({ id }: { id: string }) {
             <button aria-expanded={more} aria-haspopup="menu" onClick={() => setMore((m) => !m)}>⋯ More</button>
             {more && (
               <div className="more-menu" role="menu" onClick={() => setMore(false)}>
-                <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("add")}>+ Add bottles</button>
-                <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("remove")}>− Remove</button>
+                <button role="menuitem" disabled={busy} onClick={() => go(`purchase/wine/${id}`)}>＋ Add bottles</button>
+                <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("adjust")}>± Adjust count</button>
                 <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}>⇄ Move</button>
                 <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}>🔒 Reserve</button>
                 <button role="menuitem" onClick={() => go(`edit/${id}`)}>✎ Edit details</button>
@@ -472,19 +467,19 @@ export default function WineDetail({ id }: { id: string }) {
         )}
       </section>
 
-      {(related.otherVintages.length > 0 || related.sameProducer.length > 0) && (
+      {(otherVintages.length > 0 || related.sameProducer.length > 0) && (
         <section className="card wd-related">
-          {related.otherVintages.length > 0 && (
+          {otherVintages.length > 0 && (
             <details className="wd-fold">
               <summary>
                 <strong>Other vintages</strong>
                 <span className="muted small">
-                  {related.otherVintages.length} note{related.otherVintages.length === 1 ? "" : "s"}
-                  {related.otherAverage !== null ? ` · avg ${related.otherAverage}` : ""}
+                  {otherVintages.length} note{otherVintages.length === 1 ? "" : "s"}
+                  {otherAverage !== null ? ` · avg ${otherAverage}` : ""}
                 </span>
               </summary>
               <div className="wd-rel-list">
-                {related.otherVintages.map((t) => (
+                {otherVintages.map((t) => (
                   <a key={t.tastingId} className="wd-rel-row" href={href(`note/${t.tastingId}`)}>
                     <span className="wd-rel-vintage">{vintageLabel(t)}</span>
                     <strong className="wd-rel-score">{t.score ?? "–"}</strong>
@@ -551,33 +546,25 @@ export default function WineDetail({ id }: { id: string }) {
         />
       )}
 
-      {dialog === "add" && (
-        <AddDialog
+      {dialog === "adjust" && (
+        <AdjustDialog
+          wine={wine}
+          at={at}
           busy={busy}
+          lastPurchase={lastPurchaseOf(data.purchases, id)}
           onClose={() => setDialog(null)}
-          onSave={(l, n, chosen) => {
+          onRemove={(r) => void remove(r)}
+          onFound={(l, n, chosen) => {
             let spot: string | null = null;
             return act(
               async () => {
                 spot = await resolveSpot(chosen);
                 return adjustBottles(itemId, id, { [l]: n }, { [l]: { to: spot } });
               },
-              `Added ${bottles(n)} at ${l}.`,
+              `Found ${bottles(n)} at ${l}.`,
               () => adjustBottles(itemId, id, { [l]: -n }, { [l]: { from: spot } }),
             );
           }}
-        />
-      )}
-
-      {dialog === "remove" && (
-        <RemoveDialog
-          wine={wine}
-          stocked={stocked}
-          at={at}
-          busy={busy}
-          lastPurchase={lastPurchaseOf(data.purchases, id)}
-          onClose={() => setDialog(null)}
-          onRemove={(r) => void remove(r)}
         />
       )}
 
@@ -912,107 +899,98 @@ export function formatDay(iso: string | null): string {
   return d.toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-/** Take bottles off that weren't opened or sold (added by mistake, broken, given away). */
-function RemoveDialog({
-  wine, stocked, at, busy, lastPurchase, onClose, onRemove,
+/**
+ * ± Adjust count: the right number at K Cellars or Home. Fewer asks why (and can take a
+ * mistake off its purchase); more is bottles found, not bought (+ Add bottles records a purchase).
+ */
+function AdjustDialog({
+  wine, at, busy, lastPurchase, onClose, onRemove, onFound,
 }: {
   wine: Wine;
-  stocked: Location[];
   at: (l: Location) => number;
   busy: boolean;
   lastPurchase: Purchase | null;
   onClose: () => void;
   onRemove: (r: RemoveRequest) => void;
+  onFound: (l: Location, n: number, spot: string | null) => void;
 }) {
-  const [from, setFrom] = useState<Location>(stocked[0]);
-  const [spot, setSpot] = useState<string | null>(() => firstSpot(wine, stocked[0]));
-  const [n, setN] = useState(1);
+  const [loc, setLoc] = useState<Location>(() => LOCATIONS.find((l) => at(l) > 0) ?? LOCATIONS[0]);
+  const now = at(loc);
+  const [target, setTarget] = useState(now);
+  const [from, setFrom] = useState<string | null>(() => firstSpot(wine, loc));
+  const [to, setTo] = useState<string | null>(null);
   const [reason, setReason] = useState<RemoveReason>("mistake");
   const [note, setNote] = useState("");
   const [fixPurchase, setFixPurchase] = useState(true);
-  // No more than the chosen box (or the not-placed bottles) holds.
-  const p = placementOf(wine, from);
-  const max = spot === null ? (p.spots.length && p.unplaced > 0 ? p.unplaced : at(from)) : p.spots.find((x) => x.spot === spot)?.n ?? at(from);
-  const count = Math.min(n, Math.max(1, max));
+  // Fewer: no more than the chosen box (or the not-placed bottles) holds.
+  const p = placementOf(wine, loc);
+  const holds = (sp: string | null) => (sp === null ? (p.spots.length && p.unplaced > 0 ? p.unplaced : now) : p.spots.find((x) => x.spot === sp)?.n ?? now);
+  const min = Math.max(0, now - holds(from));
+  const diff = target - now;
   const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" });
+  const pickLoc = (l: Location) => {
+    setLoc(l);
+    setTarget(at(l));
+    setFrom(firstSpot(wine, l));
+    setTo(null);
+  };
+  const pickFrom = (sp: string | null) => {
+    setFrom(sp);
+    setTarget((t) => Math.max(t, now - holds(sp)));
+  };
   return (
-    <Modal title="Remove bottles" onClose={onClose}>
-      <p className="muted small">For bottles that weren't opened or sold. If you drank or sold them, use 🍷 Open or 💰 Sell so they're in your history.</p>
-      {stocked.length > 1 ? (
-        <div className="seg">
-          {stocked.map((l) => (
-            <button
-              key={l}
-              className={l === from ? "on" : ""}
-              onClick={() => {
-                setFrom(l);
-                setSpot(firstSpot(wine, l));
-              }}
-            >
-              {l} ({at(l)})
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="muted">From {from} ({bottles(at(from))})</p>
-      )}
-      <FromSpot w={wine} loc={from} value={spot} onChange={setSpot} />
-      <Stepper value={count} min={1} max={Math.max(1, max)} onChange={setN} />
-      <div className="seg rm-reasons" role="radiogroup" aria-label="Why">
-        {REMOVE_REASONS.map((r) => (
-          <button key={r.key} type="button" role="radio" aria-checked={reason === r.key} className={reason === r.key ? "on" : ""} onClick={() => setReason(r.key)}>
-            {r.label}
+    <Modal title="Adjust count" onClose={onClose} top>
+      <div className="seg">
+        {LOCATIONS.map((l) => (
+          <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>
+            {l} ({at(l)})
           </button>
         ))}
       </div>
-      {reason === "mistake" && lastPurchase?.date && (
-        <label className="switch rm-purchase">
-          <input type="checkbox" checked={fixPurchase} onChange={(e) => setFixPurchase(e.target.checked)} /> Also take {count === 1 ? "it" : "them"} off
-          your purchase on {fmtDay(lastPurchase.date)}{lastPurchase.source ? ` (${lastPurchase.source})` : ""}
-        </label>
+      <div className="adj-row">
+        <span>Should be</span>
+        <Stepper value={target} min={min} max={now + 48} onChange={setTarget} />
+      </div>
+      {diff < 0 && (
+        <>
+          <FromSpot w={wine} loc={loc} value={from} onChange={pickFrom} />
+          <p className="muted small adj-why">{-diff} fewer, because:</p>
+          <div className="seg rm-reasons" role="radiogroup" aria-label="Why">
+            {REMOVE_REASONS.map((r) => (
+              <button key={r.key} type="button" role="radio" aria-checked={reason === r.key} className={reason === r.key ? "on" : ""} onClick={() => setReason(r.key)}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+          {reason === "mistake" && lastPurchase?.date && (
+            <label className="switch rm-purchase">
+              <input type="checkbox" checked={fixPurchase} onChange={(e) => setFixPurchase(e.target.checked)} /> Also take {diff === -1 ? "it" : "them"} off
+              your purchase on {fmtDay(lastPurchase.date)}{lastPurchase.source ? ` (${lastPurchase.source})` : ""}
+            </label>
+          )}
+          <label className="field">
+            <span>Note (optional)</span>
+            <input value={note} placeholder={reason === "gift" ? "Who to" : reason === "broken" ? "What happened" : ""} onChange={(e) => setNote(e.target.value)} />
+          </label>
+        </>
       )}
-      <label className="field">
-        <span>Note (optional)</span>
-        <input value={note} placeholder={reason === "gift" ? "Who to" : reason === "broken" ? "What happened" : ""} onChange={(e) => setNote(e.target.value)} />
-      </label>
+      {diff > 0 && (
+        <>
+          <p className="muted small adj-why">{diff} found (not a purchase)</p>
+          <SpotSelect loc={loc} value={to} onChange={setTo} />
+        </>
+      )}
       <div className="actions">
         <button
           className="primary"
-          disabled={busy}
-          onClick={() => onRemove({ loc: from, n: count, spot, reason, note, purchase: reason === "mistake" && fixPurchase ? lastPurchase : null })}
+          disabled={busy || diff === 0}
+          onClick={() =>
+            diff < 0
+              ? onRemove({ loc, n: -diff, spot: from, reason, note, purchase: reason === "mistake" && fixPurchase ? lastPurchase : null })
+              : onFound(loc, diff, to)
+          }
         >
-          {busy ? "Saving…" : `Remove ${bottles(count)} from ${from}`}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-function AddDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () => void; onSave: (l: Location, n: number, spot: string | null) => void }) {
-  const [loc, setLoc] = useState<Location>("K Cellars");
-  const [spot, setSpot] = useState<string | null>(null);
-  const [n, setN] = useState(1);
-  return (
-    <Modal title="Add bottles" onClose={onClose}>
-      <div className="seg">
-        {LOCATIONS.map((l) => (
-          <button
-            key={l}
-            className={l === loc ? "on" : ""}
-            onClick={() => {
-              setLoc(l);
-              setSpot(null);
-            }}
-          >
-            {l}
-          </button>
-        ))}
-      </div>
-      <Stepper value={n} min={1} max={48} onChange={setN} />
-      <SpotSelect loc={loc} value={spot} onChange={setSpot} />
-      <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => onSave(loc, n, spot)}>
-          {busy ? "Saving…" : `Add ${bottles(n)} at ${loc}`}
+          {busy ? "Saving…" : diff < 0 ? `Take off ${bottles(-diff)}` : diff > 0 ? `Add ${bottles(diff)}` : "Save"}
         </button>
       </div>
     </Modal>

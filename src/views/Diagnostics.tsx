@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { QtyIssue } from "../bottlecheck";
-import { shortName, type SchemaCheck, type Wine } from "../data";
+import { shortName } from "../data";
 import { duplicateGroups } from "../dupes";
 import { href } from "../router";
 import { locationLine } from "./Cellar";
@@ -75,71 +75,8 @@ export default function Diagnostics() {
         </dl>
       </section>
 
-      <section className="card">
-        <h2>Load time</h2>
-        <table className="grid narrow">
-          <tbody>
-            {data.timings.map((t) => (
-              <tr key={t.label}>
-                <td>{t.label}</td>
-                <td className="num">{(t.ms / 1000).toFixed(2)} s</td>
-              </tr>
-            ))}
-            <tr className="total">
-              <td>Total (in parallel)</td>
-              <td className="num">{(data.totalMs / 1000).toFixed(2)} s</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section className="card">
-        <h2>Column check</h2>
-        <SchemaLine name="Inventory" check={data.invSchema} />
-        <SchemaLine name="Tasted" check={data.tasSchema} />
-      </section>
-
-      <section className="card">
-        <h2>Export for research</h2>
-        <p className="muted small">
-          Saves a list of your wines (producer, name, vintage, place, grape, type, alcohol and remarks; no prices, sources or
-          bottle counts) as <strong>wine-research.json</strong> in your Downloads folder, for Claude to research.
-        </p>
-        <div className="actions">
-          <button onClick={() => exportForResearch(wines, file.name)}>Export {wines.length} wines</button>
-          <a href={href("research")}>Review researched remarks →</a>
-        </div>
-      </section>
-
-      <section className="card">
-        <h2>Dropdown lists</h2>
-        <dl className="facts">
-          {Object.entries(data.lists).map(([name, values]) => (
-            <div key={name} className="fact-row">
-              <dt>{name.replace("List_", "")}</dt>
-              <dd>{values.map((v) => <span key={v} className="chip">{v}</span>)}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
     </>
   );
-}
-
-function exportForResearch(wines: Wine[], fileName: string) {
-  const rows = wines.map((w) => ({
-    wineId: w.wineId, producer: w.producer, name: w.name, vintage: w.vintage, country: w.country, region: w.region,
-    appellation: w.location, varietal: w.varietal, blend: w.blend, type: w.type, alcohol: w.alcohol, qty: w.qty,
-    remarks: w.remarks,
-  }));
-  const blob = new Blob([JSON.stringify({ workbook: fileName, exported: new Date().toISOString(), wines: rows }, null, 1)], {
-    type: "application/json",
-  });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "wine-research.json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function BottleCheck() {
@@ -281,15 +218,5 @@ function IssueList({ issues, title }: { issues: QtyIssue[]; title?: string }) {
         ))}
       </ul>
     </>
-  );
-}
-
-function SchemaLine({ name, check }: { name: string; check: SchemaCheck }) {
-  const ok = check.missing.length === 0;
-  return (
-    <p className={ok ? "ok" : "warn"}>
-      <strong>{name}:</strong> {ok ? "all expected columns found" : `missing ${check.missing.join(", ")}`}
-      {check.extra.length > 0 && <span className="muted"> · extra columns: {check.extra.join(", ")}</span>}
-    </p>
   );
 }

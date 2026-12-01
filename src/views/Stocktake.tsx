@@ -16,11 +16,12 @@ import {
   parseKey, planTotals, progress, reasonLabel, reasonsFor, wineLabel, type CountEntry, type Diff, type Plan, type Stocktake as St,
 } from "../stocktakemodel";
 import { bottles, ChipGroup, FilterHeader, TypeDot, useToast } from "../ui";
-import { allSpots, boxProgress, changedPlacements, doneSpots, effective, recordBox } from "../boxcount";
+import { allSpots, boxProgress, changedPlacements, doneSpots, effective, inBoxMode, recordBox } from "../boxcount";
 import { isSetUp } from "../spots";
 import { BoxCount, BoxGrid } from "./BoxCount";
 
-export default function Stocktake({ step, arg, spot }: { step?: string; arg?: string; spot?: string }) {
+/** `from` "storage": a box counted from its Storage page (back to the box, then straight to the review). */
+export default function Stocktake({ step, arg, spot, from }: { step?: string; arg?: string; spot?: string; from?: string }) {
   const { data } = useWorkbook();
   if (!data.hasLocations) {
     return (
@@ -36,7 +37,7 @@ export default function Stocktake({ step, arg, spot }: { step?: string; arg?: st
   }
   if (step === "box") {
     const loc = locFromSlug(arg);
-    return loc && spot ? <BoxCount key={`${loc}|${spot}`} loc={loc} spot={spot} /> : <Home />;
+    return loc && spot ? <BoxCount key={`${loc}|${spot}`} loc={loc} spot={spot} fromStorage={from === "storage"} /> : <Home />;
   }
   if (step === "review") return <Review />;
   return <Home />;
@@ -518,8 +519,8 @@ function Review() {
     const ws = countList(data.wines, loc).expected.filter((w) => !st.counts[keyOf(loc, w.wineId!)]);
     return { loc, wines: ws, bottles: ws.reduce((s, w) => s + expectedAt(w, loc), 0) };
   });
-  // Box-by-box locations: boxes not checked yet.
-  const openBoxes = LOCS.filter((loc) => isSetUp(data.layout, loc)).map((loc) => {
+  // Box-by-box locations you've started (one box counted from Storage leaves the other place out): boxes not checked yet.
+  const openBoxes = LOCS.filter((loc) => isSetUp(data.layout, loc) && inBoxMode(st, loc)).map((loc) => {
     const done = doneSpots(st, loc);
     const spots = allSpots(data.layout, data.wines, loc).filter((s) => !done.has(s));
     return { loc, spots, waiting: eff.boxes.waiting[loc] ?? 0 };

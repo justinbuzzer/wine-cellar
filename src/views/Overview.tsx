@@ -12,7 +12,7 @@ import { useWorkbook } from "../store";
 import { readPastStocktakes, useStocktake } from "../stocktake";
 import { monthsBetween } from "../prefs";
 
-import { TypeDot } from "../ui";
+import { FoldCard, TypeDot } from "../ui";
 import { TYPE_ORDER, typeLabel } from "../winelist";
 import { showInCellar } from "./Cellar";
 import { Columns } from "../charts";
@@ -88,6 +88,8 @@ export default function Overview() {
 
   const where: Bar[] = LOCATIONS.map((l) => ({ key: l, label: l, value: l === "Home" ? c.home : c.kc }));
   if (c.nyaBottles) where.push({ key: "nya", label: "Not yet arrived", value: c.nyaBottles });
+  const types = c.byType.map((b) => ({ ...b, label: typeLabel(b.key === "Other" ? null : b.key) }));
+  const mostVintage = [...c.byVintage].sort((a, b) => b.value - a.value)[0];
 
   return (
     <>
@@ -111,46 +113,42 @@ export default function Overview() {
 
 
       <div className="ov-grid">
-        <section className="card">
-          <div className="card-head">
-            <h2>Where</h2>
-            <button className="primary icon-btn" onClick={() => go("storage")} aria-label="Boxes and racks" title="Boxes and racks">📦</button>
+        <FoldCard title="Where" summary={where.map((b) => `${b.label} ${b.value.toLocaleString()}`).join(" · ")}>
+          <div className="set-fold-extra">
+            <span />
+            <a href={href("storage")}>📦 Boxes and racks →</a>
           </div>
           <Bars
             bars={where}
             unit="bottle"
             onPick={(b) => (b.key === "nya" ? showInCellar({ status: "nya" }) : showInCellar({ loc: b.key as Location }))}
           />
-        </section>
+        </FoldCard>
 
-        <section className="card">
-          <h2>By type</h2>
-          <Bars
-            bars={c.byType.map((b) => ({ ...b, label: typeLabel(b.key === "Other" ? null : b.key) }))}
-            unit="bottle"
-            dot
-            onPick={(b) => showInCellar({ type: b.key === "Other" ? "" : b.key })}
-          />
-        </section>
+        <FoldCard title="By type" summary={top3(types)}>
+          <Bars bars={types} unit="bottle" dot onPick={(b) => showInCellar({ type: b.key === "Other" ? "" : b.key })} />
+        </FoldCard>
 
-        <section className="card">
-          <h2>By country</h2>
+        <FoldCard title="By country" summary={top3(c.byCountry)}>
           <Bars
             bars={topN(c.byCountry, 8)}
             unit="bottle"
             onPick={(b) => b.key !== "__other" && b.key !== "Unknown" && showInCellar({ country: b.key })}
           />
-        </section>
+        </FoldCard>
 
-        <section className="card">
-          <h2>By vintage</h2>
+        <FoldCard title="By vintage" summary={mostVintage ? `Most from ${mostVintage.label} · ${plural(mostVintage.value, "bottle")}` : undefined}>
           <Bars bars={c.byVintage} unit="bottle" onPick={(b) => showInCellar({ vintage: b.key })} />
-        </section>
+        </FoldCard>
 
         <div className="ov-stack">
-          <section className="card ov-half">
-            <div className="card-head">
-              <h2>Bottles opened</h2>
+          <FoldCard
+            title="Bottles opened"
+            className="ov-half"
+            summary={`${d.thisYear} in ${year}${d.thisYearValue > 0 ? ` · ${money(d.thisYearValue)}` : ""}`}
+          >
+            <div className="set-fold-extra">
+              <span />
               <a href={href("history")}>History →</a>
             </div>
             {data.history.length === 0 ? (
@@ -166,45 +164,72 @@ export default function Overview() {
                 </p>
               </>
             )}
-          </section>
+          </FoldCard>
           <PurchasedCard today={today} />
           <SalesCard today={today} />
         </div>
 
-        <section className="card">
-          <h2>Tasting notes</h2>
-          <p className="muted small">
-            {n.thisYear} note{n.thisYear === 1 ? "" : "s"} in {year}.{" "}
-            <a href={href("notes")}>Search notes →</a>
-          </p>
-          {n.topRegions.length > 0 && (
-            <>
-              <h3 className="ov-sub">Best-scoring regions</h3>
-              <Scores
-                bars={n.topRegions}
-                onPick={(b) => {
-                  const t = data.tastings.find((x) => regionLabel(x) === b.key);
-                  if (t) showInNotes({ country: t.country ?? "", region: t.region ?? "" });
-                }}
-              />
-            </>
-          )}
-          {n.topSingles.length > 0 && (
-            <>
-              <h3 className="ov-sub">Best-scoring grapes · single varietal</h3>
-              <Scores bars={n.topSingles} onPick={(b) => showInNotes({ varietal: b.key, kind: "single" })} />
-            </>
-          )}
-          {n.topBlends.length > 0 && (
-            <>
-              <h3 className="ov-sub">Best-scoring blends</h3>
-              <Scores bars={n.topBlends} onPick={(b) => showInNotes({ varietal: b.key, kind: "blend" })} />
-            </>
-          )}
-          <p className="muted small">Averages need at least {MIN_NOTES} scored notes.</p>
-        </section>
+        <NotesCard n={n} year={year} />
       </div>
     </>
+  );
+}
+
+/** "Red 412 · White 268 · Sparkling 151": the three biggest. */
+function top3(bars: Bar[]): string {
+  return [...bars]
+    .filter((b) => b.key !== "__other")
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 3)
+    .map((b) => `${b.label} ${b.value.toLocaleString()}`)
+    .join(" · ");
+}
+
+/** Notes this year, and the best-scoring regions, grapes or blends (one list at a time). */
+function NotesCard({ n, year }: { n: ReturnType<typeof noteStats>; year: string }) {
+  const { data } = useWorkbook();
+  const lists = [
+    {
+      key: "regions",
+      label: "Regions",
+      bars: n.topRegions,
+      pick: (b: Bar) => {
+        const t = data.tastings.find((x) => regionLabel(x) === b.key);
+        if (t) showInNotes({ country: t.country ?? "", region: t.region ?? "" });
+      },
+    },
+    { key: "grapes", label: "Grapes", bars: n.topSingles, pick: (b: Bar) => showInNotes({ varietal: b.key, kind: "single" }) },
+    { key: "blends", label: "Blends", bars: n.topBlends, pick: (b: Bar) => showInNotes({ varietal: b.key, kind: "blend" }) },
+  ].filter((l) => l.bars.length > 0);
+  const [which, setWhich] = useState("regions");
+  const cur = lists.find((l) => l.key === which) ?? lists[0];
+  const best = n.topRegions[0];
+  return (
+    <FoldCard
+      title="Tasting notes"
+      summary={`${plural(n.thisYear, "note")} in ${year}${best ? ` · best region ${best.label} ${best.value}` : ""}`}
+    >
+      <p className="muted small">
+        {n.thisYear} note{n.thisYear === 1 ? "" : "s"} in {year}.{" "}
+        <a href={href("notes")}>Search notes →</a>
+      </p>
+      {cur && (
+        <>
+          <h3 className="ov-sub">Best-scoring</h3>
+          {lists.length > 1 && (
+            <div className="seg ov-best" role="tablist" aria-label="Best-scoring">
+              {lists.map((l) => (
+                <button key={l.key} type="button" role="tab" aria-selected={l.key === cur.key} className={l.key === cur.key ? "on" : ""} onClick={() => setWhich(l.key)}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <Scores bars={cur.bars} onPick={cur.pick} />
+        </>
+      )}
+      <p className="muted small">Averages need at least {MIN_NOTES} scored notes.</p>
+    </FoldCard>
   );
 }
 
@@ -283,12 +308,9 @@ function PurchasedCard({ today }: { today: string }) {
   const months = useMemo(() => purchasesByMonth(data.purchases, today), [data.purchases, today]);
   const t = useMemo(() => purchaseTotals(data.purchases.filter((p) => p.date?.startsWith(year))), [data.purchases, year]);
   return (
-    <section className="card ov-half">
-      <div className="card-head">
-        <h2>Purchased</h2>
-      </div>
+    <FoldCard title="Purchased" className="ov-half" summary={`${plural(t.bottles, "bottle")} in ${year}${t.spend > 0 ? ` · ${money(t.spend)}` : ""}`}>
       {data.purchases.length === 0 ? (
-        <p className="muted">Nothing yet. Bottles you add with + 🧾 Add a purchase or + 🍷 Add a wine are recorded here from now on.</p>
+        <p className="muted">Nothing yet. Bottles you add with ＋ Add are recorded here.</p>
       ) : (
         <>
           <Columns bars={months} compact detail={(b) => monthDetail("bought")(b as MonthBar)} />
@@ -299,7 +321,7 @@ function PurchasedCard({ today }: { today: string }) {
           </p>
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }
 
@@ -310,9 +332,9 @@ function SalesCard({ today }: { today: string }) {
   const months = useMemo(() => salesByMonth(data.sales, today), [data.sales, today]);
   const t = useMemo(() => salesTotals(data.sales.filter((s) => s.date?.startsWith(year))), [data.sales, year]);
   return (
-    <section className="card ov-half">
-      <div className="card-head">
-        <h2>Sales</h2>
+    <FoldCard title="Sales" className="ov-half" summary={`${t.bottles} sold in ${year}${t.revenue > 0 ? ` · ${money(t.revenue)}` : ""}`}>
+      <div className="set-fold-extra">
+        <span />
         <a href={href("sales")}>Details →</a>
       </div>
       {data.sales.length === 0 ? (
@@ -336,6 +358,6 @@ function SalesCard({ today }: { today: string }) {
           </p>
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }

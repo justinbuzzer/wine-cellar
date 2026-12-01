@@ -21,7 +21,6 @@ import Notes from "./views/Notes";
 import Overview from "./views/Overview";
 import History from "./views/History";
 import Producers from "./views/Producers";
-import Research from "./views/Research";
 import Sales from "./views/Sales";
 import Stocktake from "./views/Stocktake";
 import Settings from "./views/Settings";
@@ -240,7 +239,7 @@ function Routes() {
     case "add":
       return <WineForm key="add" />;
     case "purchase":
-      return <PurchaseForm key={arg ?? "purchase"} startGroup={arg === "group"} />;
+      return <PurchaseForm key={`${arg ?? "purchase"}-${sub ?? ""}`} startGroup={arg === "group"} wineId={arg === "wine" ? sub : undefined} />;
     case "blind":
       return <Blind />;
     case "groupbuys":
@@ -248,7 +247,7 @@ function Routes() {
     case "sell":
       return <SellForm key={arg ?? "sell"} preselect={arg} />;
     case "stocktake":
-      return <Stocktake key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} step={arg} arg={sub} spot={subArg} />;
+      return <Stocktake key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}-${extra ?? ""}`} step={arg} arg={sub} spot={subArg} from={extra} />;
     case "settings":
       return <Settings key={arg ?? ""} arg={arg} />;
     case "storage":
@@ -273,8 +272,6 @@ function Routes() {
       return <Sales key={arg ?? "all"} period={arg} />;
     case "diagnostics":
       return <Diagnostics />;
-    case "research":
-      return <Research />;
     default:
       return <Cellar />;
   }

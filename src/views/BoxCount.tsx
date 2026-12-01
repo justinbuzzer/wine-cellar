@@ -12,6 +12,7 @@ import { resetBox, setBox, useStocktake } from "../stocktake";
 import { LOC_SLUG, wineLabel } from "../stocktakemodel";
 import { bottles, TypeDot, useToast } from "../ui";
 import LabelFill from "./LabelFill";
+import { spotHref } from "./Storage";
 
 export const boxHref = (loc: Location, spot: string) => href(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(spot)}`);
 
@@ -92,7 +93,7 @@ export function BoxGrid({ loc }: { loc: Location }) {
 }
 
 /** Counting one box: listed wines with their counts, plus anything else found in it. */
-export function BoxCount({ loc, spot }: { loc: Location; spot: string }) {
+export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; spot: string; fromStorage?: boolean }) {
   const { data } = useWorkbook();
   const toast = useToast();
   const st = useStocktake();
@@ -128,6 +129,11 @@ export function BoxCount({ loc, spot }: { loc: Location; spot: string }) {
 
   function finish() {
     save(counts, true);
+    if (fromStorage) {
+      toast({ text: `${spot} checked.` });
+      go("stocktake/review");
+      return;
+    }
     // On to the next box not yet checked, in layout order.
     const order = allSpots(data.layout, data.wines, loc);
     const done = new Set([...doneSpots(st!, loc), spot]);
@@ -176,7 +182,11 @@ export function BoxCount({ loc, spot }: { loc: Location; spot: string }) {
 
   return (
     <>
-      <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
+      {fromStorage ? (
+        <a className="back" href={spotHref(loc, spot)}>← {spotName(spot)}</a>
+      ) : (
+        <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
+      )}
       <div className="card-head">
         <h2 className="st-title">{loc} · {spotName(spot)}</h2>
         <span className="muted small">{check?.done ? "✓ checked" : check ? "started" : "not checked"}</span>

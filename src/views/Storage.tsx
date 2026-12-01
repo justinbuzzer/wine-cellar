@@ -9,6 +9,8 @@ import {
   sourceKey, spotTotals, strays, topSpot, winesIn,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
+import { startStocktake, useStocktake } from "../stocktake";
+import { LOC_SLUG, newStocktake } from "../stocktakemodel";
 import { bottles, Modal, TypeDot, useLongPress, useToast } from "../ui";
 import { MoveSheet } from "./SpotPicker";
 
@@ -153,6 +155,12 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
   const hold = useLongPress();
   const total = here.reduce((s, x) => s + x.n, 0);
   const title = `${loc} · ${spotName(spot)}`;
+  const st = useStocktake();
+  /** Count this box: joins a stocktake under way, or starts one for it. */
+  const count = (s: string) => {
+    if (!st) startStocktake(data.file.id, newStocktake());
+    go(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(s)}/storage`);
+  };
   const { putLayout } = useWorkbook();
   const toast = useToast();
   /** Renaming this loose box: the name being typed. */
@@ -215,6 +223,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
         </div>
       ))}
       <div className="actions spot-actions">
+        {spot !== null && <button className="primary" onClick={() => count(spot)}>✓ Count</button>}
         {spot !== null && <button onClick={() => setAdding(true)}>+ Add bottles</button>}
         {here.length > 0 && (
           <button onClick={() => setMoving(here.map((x) => x.wine))}>{spot === null ? "Place all…" : "Move all…"}</button>

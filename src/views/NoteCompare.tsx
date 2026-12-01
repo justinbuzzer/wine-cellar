@@ -47,7 +47,7 @@ let onlyDiff = false;
 export default function NoteCompare({ id }: { id: string }) {
   const { data } = useWorkbook();
   const t = data.tastings.find((x) => x.tastingId === id);
-  const fam = t ? notesLikeNote(t, data.tastings) : null;
+  const fam = t ? notesLikeNote(t, data.tastings, data.wines) : null;
   // This note first, then the same order as on the note page.
   const order = t && fam ? [t, ...fam.thisVintage, ...fam.otherVintages] : [];
   const [picked, setPicked] = useState<Set<string>>(() => new Set(order.slice(0, 3).map((x) => x.tastingId!)));

@@ -63,14 +63,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 // ---- Modal dialog -------------------------------------------------------------
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `top`: held at the top of the screen, so controls don't move as the dialog grows. */
+export function Modal({ title, onClose, children, top = false }: { title: string; onClose: () => void; children: ReactNode; top?: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className={`modal-backdrop${top ? " top" : ""}`} onClick={onClose}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h2>{title}</h2>
@@ -465,3 +466,44 @@ export function useLongPress() {
   };
 }
 
+
+// ---- Folding cards (Settings, Overview) ----------------------------------------
+
+/**
+ * A card that starts closed, showing its title and a one-line summary; tap it to open.
+ * Settings keeps `open` forced while a card has unsaved changes.
+ */
+export function Fold({ id, title, summary, open, onToggle, className, children }: {
+  id?: string;
+  title: string;
+  summary?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className={`card set-fold${open ? " open" : ""}${className ? ` ${className}` : ""}`}>
+      <button type="button" className="set-fold-head" aria-expanded={open} onClick={onToggle}>
+        <span className="set-fold-text">
+          <strong>{title}</strong>
+          {!open && summary && <span className="muted small">{summary}</span>}
+        </span>
+        <span className="set-fold-chev" aria-hidden="true" />
+      </button>
+      {open && <div className="set-fold-body">{children}</div>}
+    </section>
+  );
+}
+
+/** A card's open state, closed to start with. */
+export function useFold(start = false): [boolean, () => void] {
+  const [open, setOpen] = useState(start);
+  return [open, () => setOpen((o) => !o)];
+}
+
+/** A Fold that keeps its own open state. */
+export function FoldCard(props: { title: string; summary?: ReactNode; className?: string; children: ReactNode }) {
+  const [open, toggle] = useFold();
+  return <Fold {...props} open={open} onToggle={toggle} />;
+}

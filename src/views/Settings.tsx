@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { href } from "../router";
 import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
 import { msal, signOut } from "../auth";
@@ -8,7 +8,7 @@ import { changeGroupBuy } from "../groupbuys";
 import { isMe, personKey } from "../groupbuymodel";
 import { LOCATIONS } from "../locations";
 import { STOCKTAKE_EVERY, type AppPrefs } from "../prefs";
-import { InstallButton } from "../ui";
+import { Fold, InstallButton, useFold } from "../ui";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
   type Layout, spotName,
@@ -17,39 +17,6 @@ import { describeError, useWorkbook } from "../store";
 import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
-
-/**
- * A settings card that starts closed, showing its title and current setting;
- * tap it to open. `open` is forced while it has unsaved changes.
- */
-function Fold({ id, title, summary, open, onToggle, className, children }: {
-  id?: string;
-  title: string;
-  summary?: ReactNode;
-  open: boolean;
-  onToggle: () => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} className={`card set-fold${open ? " open" : ""}${className ? ` ${className}` : ""}`}>
-      <button type="button" className="set-fold-head" aria-expanded={open} onClick={onToggle}>
-        <span className="set-fold-text">
-          <strong>{title}</strong>
-          {!open && summary && <span className="muted small">{summary}</span>}
-        </span>
-        <span className="set-fold-chev" aria-hidden="true" />
-      </button>
-      {open && <div className="set-fold-body">{children}</div>}
-    </section>
-  );
-}
-
-/** A card's open state, closed to start with. */
-function useFold(start = false): [boolean, () => void] {
-  const [open, setOpen] = useState(start);
-  return [open, () => setOpen((o) => !o)];
-}
 
 const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose"] as const;
 const HOME_KEYS = ["homeRacks", "homeOverflow"] as const;
@@ -182,7 +149,7 @@ export default function Settings({ arg }: { arg?: string }) {
       <section className="card set-tools">
         <a href={href("storage")}>📦 Boxes and racks →</a>
         <a href={href("producers")}>🏷️ Producer logos →</a>
-        <a href={href("diagnostics")}>🩺 Diagnostics → <span className="muted small">bottle-count check and repair, duplicates, export for research</span></a>
+        <a href={href("diagnostics")}>🩺 Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
       </section>
 
       {/* Only while the storage layout has unsaved changes (text size applies straight away). */}

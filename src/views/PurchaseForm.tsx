@@ -152,13 +152,23 @@ function validate(l: Line, group = false): string | null {
 
 // ---- component ------------------------------------------------------------------
 
-export default function PurchaseForm({ startGroup = false }: { startGroup?: boolean }) {
+/** #/purchase, #/purchase/group, or #/purchase/wine/<id> (from a wine's page: that wine on a line, ready to fill in). */
+export default function PurchaseForm({ startGroup = false, wineId }: { startGroup?: boolean; wineId?: string }) {
   const { data, putWine, putGroupBuys, putPurchases } = useWorkbook();
   const toast = useToast();
   const resolveSpot = useResolveSpot();
   const [initial] = useState(() => loadDraft());
   const [shared, setShared] = useState<Shared>(initial?.shared ?? { ...defaultShared(data.prefs), group: startGroup });
-  const [lines, setLines] = useState<Line[]>(initial?.lines?.length ? initial.lines : [blankLine()]);
+  const fromWine = wineId && data.wines.some((w) => w.wineId === wineId) ? wineId : undefined;
+  const [lines, setLines] = useState<Line[]>(() => {
+    const kept = initial?.lines?.length ? initial.lines : [];
+    if (!fromWine) return kept.length ? kept : [blankLine()];
+    // An unsaved purchase stays; this wine joins it (once), in place of an empty line.
+    if (kept.some((l) => l.kind === "existing" && l.wineId === fromWine && l.state !== "saved")) return kept;
+    return [...kept.filter((l) => l.kind !== "pick"), { ...blankLine(), kind: "existing", wineId: fromWine }];
+  });
+  /** Where Back and Done go: the wine's page when you came from it. */
+  const home = fromWine ? `wine/${fromWine}` : "cellar";
   const [restored, setRestored] = useState(!!initial);
   const [busy, setBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -431,20 +441,21 @@ export default function PurchaseForm({ startGroup = false }: { startGroup?: bool
     }
   }
 
-  function discard() {
+  /** `keepWine`: discarding a restored purchase keeps the wine you came from. */
+  function discard(keepWine = false) {
     saveDraft(null);
     setShared(defaultShared(data.prefs));
-    setLines([blankLine()]);
+    setLines([keepWine && fromWine ? { ...blankLine(), kind: "existing", wineId: fromWine } : blankLine()]);
     setRestored(false);
     setShowErrors(false);
   }
 
   return (
     <>
-      <a className="back" href={href("cellar")}>← Cellar</a>
+      <a className="back" href={href(home)}>{fromWine ? "← Back to the wine" : "← Cellar"}</a>
       {restored && !allSaved && (
         <div className="notice">
-          Restored your unsaved purchase. <button className="link" onClick={discard}>Discard it</button>
+          Restored your unsaved purchase. <button className="link" onClick={() => discard(true)}>Discard it</button>
         </div>
       )}
 
@@ -577,11 +588,11 @@ export default function PurchaseForm({ startGroup = false }: { startGroup?: bool
         </div>
         {allSaved ? (
           <div className="purchase-done">
-            <button onClick={discard}>Add another purchase</button>
+            <button onClick={() => discard()}>Add another purchase</button>
             {shared.group ? (
               <button className="primary" onClick={() => { discard(); go("groupbuys"); }}>Done: see Group Buys</button>
             ) : (
-              <button className="primary" onClick={() => { discard(); go("cellar"); }}>Done: back to Cellar</button>
+              <button className="primary" onClick={() => { discard(); go(home); }}>{fromWine ? "Done: back to the wine" : "Done: back to Cellar"}</button>
             )}
           </div>
         ) : linesDone ? null : (

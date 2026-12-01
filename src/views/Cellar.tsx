@@ -222,8 +222,7 @@ export default function Cellar() {
         actions={
           <>
             <button className="primary icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell">💰</button>
-            <button className="primary icon-btn" onClick={() => go("add")} aria-label="Add wine" title="Add wine">+🍷</button>
-            <button className="primary icon-btn" onClick={() => go("purchase")} aria-label="Add purchase" title="Add purchase">+🧾</button>
+            <button className="primary icon-btn add-btn" onClick={() => go("purchase")} aria-label="Add a purchase" title="Add a purchase">＋ Add</button>
           </>
         }
       >

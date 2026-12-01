@@ -6,7 +6,7 @@ import { useWorkbook } from "../store";
 import { TypeDot } from "../ui";
 import { hasGuess } from "../blindmodel";
 import GuessResult from "./GuessResult";
-import { notesLikeNote } from "../winenotes";
+import { notesLikeNote, vintageLabel } from "../winenotes";
 
 export default function NoteView({ id }: { id: string }) {
   const { data } = useWorkbook();
@@ -21,7 +21,7 @@ export default function NoteView({ id }: { id: string }) {
   }
   const inCellar = t.wineId ? data.wines.find((w) => w.wineId === t.wineId) : undefined;
   const n = parseNote(t.note);
-  const fam = notesLikeNote(t, data.tastings);
+  const fam = notesLikeNote(t, data.tastings, data.wines);
 
   return (
     <>
@@ -109,7 +109,7 @@ export default function NoteView({ id }: { id: string }) {
           </p>
           {fam.thisVintage.length > 0 && (
             <>
-              <h3 className="fam-group">This vintage · {t.vintage ?? "NV"}</h3>
+              <h3 className="fam-group">This vintage · {vintageLabel(t)}</h3>
               {fam.thisVintage.map((o) => <MiniNote key={o.tastingId} t={o} />)}
             </>
           )}
@@ -150,7 +150,7 @@ export function MiniNote({ t }: { t: Tasting }) {
       <span className="fam-score">{t.score ?? "–"}</span>
       <span className="fam-body">
         <span className="muted small">
-          <span className="vint-badge">{t.vintage ?? "NV"}</span>
+          <span className="vint-badge">{vintageLabel(t)}</span>
           {[tastedOn(t), t.source].filter(Boolean).join(" · ")}
         </span>
         {t.nose && <span className="tasting-text clamp">{t.nose}</span>}
