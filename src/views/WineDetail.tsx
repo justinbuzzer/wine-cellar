@@ -23,6 +23,7 @@ import { spotHref } from "./Storage";
 import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Reserved";
 import { freeOf, heldText, type Cut, type Held, type OpenMark, type RsRow } from "../reservemodel";
 import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../reserves";
+import { relatedNotes, vintageLabel } from "../winenotes";
 
 type Dialog = null | "open" | "add" | "remove" | "arrived" | "sell" | "reserve";
 
@@ -259,9 +260,15 @@ export default function WineDetail({ id }: { id: string }) {
   const sold = newestSales(data.sales.filter((s) => s.wineId === id));
 
   const linked = data.tastings.filter((t) => t.wineId === id);
-  const likely = data.tastings.filter(
-    (t) => !t.wineId && norm(t.name) === norm(wine.name) && String(t.vintage) === String(wine.vintage),
-  );
+  // Notes on other vintages and on the producer's other wines (and unlinked notes on this one).
+  const related = relatedNotes(wine, data.tastings, data.wines);
+  const likely = [
+    ...related.likely,
+    ...data.tastings.filter(
+      (t) => !t.wineId && !related.likely.includes(t) && norm(t.name) === norm(wine.name) && String(t.vintage) === String(wine.vintage),
+    ),
+  ];
+  const producerNotes = related.sameProducer.reduce((s, g) => s + g.notes.length, 0);
 
   return (
     <>
@@ -464,6 +471,53 @@ export default function WineDetail({ id }: { id: string }) {
           </>
         )}
       </section>
+
+      {(related.otherVintages.length > 0 || related.sameProducer.length > 0) && (
+        <section className="card wd-related">
+          {related.otherVintages.length > 0 && (
+            <details className="wd-fold">
+              <summary>
+                <strong>Other vintages</strong>
+                <span className="muted small">
+                  {related.otherVintages.length} note{related.otherVintages.length === 1 ? "" : "s"}
+                  {related.otherAverage !== null ? ` · avg ${related.otherAverage}` : ""}
+                </span>
+              </summary>
+              <div className="wd-rel-list">
+                {related.otherVintages.map((t) => (
+                  <a key={t.tastingId} className="wd-rel-row" href={href(`note/${t.tastingId}`)}>
+                    <span className="wd-rel-vintage">{vintageLabel(t)}</span>
+                    <strong className="wd-rel-score">{t.score ?? "–"}</strong>
+                    <span className="muted small">{t.dateTasted ?? t.yearTasted ?? ""}</span>
+                  </a>
+                ))}
+              </div>
+            </details>
+          )}
+          {related.sameProducer.length > 0 && (
+            <details className="wd-fold">
+              <summary>
+                <strong>More from {wine.producer}</strong>
+                <span className="muted small">{producerNotes} note{producerNotes === 1 ? "" : "s"}</span>
+              </summary>
+              <div className="wd-rel-list">
+                {related.sameProducer.map((g) => (
+                  <div key={`${g.name}-${g.notes[0]?.tastingId}`} className="wd-rel-group">
+                    <span className="wd-rel-name">{g.name}</span>
+                    <span className="wd-rel-chips">
+                      {g.notes.map((t) => (
+                        <a key={t.tastingId} className="chip-btn wd-rel-chip" href={href(`note/${t.tastingId}`)}>
+                          {vintageLabel(t)} · <strong>{t.score ?? "–"}</strong>
+                        </a>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
+      )}
 
       {dialog === "open" && (
         <OpenDialog

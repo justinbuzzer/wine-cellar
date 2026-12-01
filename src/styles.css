@@ -1404,3 +1404,21 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .set-fold-body { padding: 0 14px 14px; }
 h3.set-group { margin: 14px 0 6px; }
 h3.set-group:first-of-type { margin-top: 2px; }
+
+/* Wine page: notes on other vintages and on the producer's other wines (closed to start with) */
+.wd-related { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+.wd-fold { border-top: 1px solid var(--border); }
+.wd-fold:first-child { border-top: none; }
+.wd-fold summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 10px 0; cursor: pointer; list-style: none; }
+.wd-fold summary::-webkit-details-marker { display: none; }
+.wd-fold summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); align-self: center; margin-right: 2px; transition: transform 0.15s; }
+.wd-fold[open] summary::before { transform: rotate(45deg); }
+.wd-rel-list { padding: 0 0 10px 15px; display: flex; flex-direction: column; gap: 2px; }
+.wd-rel-row { display: grid; grid-template-columns: minmax(3.2em, auto) 2.4em 1fr; gap: 8px; align-items: baseline; padding: 5px 0; text-decoration: none; color: inherit; border-top: 1px solid var(--border); }
+.wd-rel-row:first-child { border-top: none; }
+.wd-rel-vintage { color: var(--muted); }
+.wd-rel-group { padding: 6px 0; border-top: 1px solid var(--border); }
+.wd-rel-group:first-child { border-top: none; }
+.wd-rel-name { display: block; margin-bottom: 4px; }
+.wd-rel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-btn.wd-rel-chip { padding: 3px 10px; min-height: 28px; font-size: 0.85rem; text-decoration: none; }
