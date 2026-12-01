@@ -65,8 +65,28 @@ export default function WineList() {
 
   return (
     <>
-      <ListModes on="list" />
-      <section className="card wl-controls">
+      <div className="wl-top">
+        <ListModes on="list" />
+        <button className="wl-full-btn" onClick={() => setFull(true)} aria-label="Full screen" title="Full screen">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+        </button>
+      </div>
+      {/* Closed to start with: the choices sum up in one line. */}
+      <details className="card wl-controls wl-fold">
+        <summary>
+          <strong>List options</strong>
+          <span className="muted small">
+            {[
+              s.groupBy === "type" ? "by type" : "by region",
+              data.hasLocations ? (s.loc === "all" ? "all locations" : s.loc) : null,
+              s.showPrices ? "prices" : null,
+              s.showCounts ? "counts" : null,
+              `${entries.length} wines · ${bottleTotal} bottles`,
+            ].filter(Boolean).join(" · ")}
+          </span>
+        </summary>
         <div className="wl-controls-grid">
           <label className="field">
             <span>Heading</span>
@@ -96,18 +116,9 @@ export default function WineList() {
           <label>
             <input type="checkbox" checked={s.showCounts} onChange={(e) => update({ showCounts: e.target.checked })} /> Bottle counts
           </label>
-          <span className="muted">
-            {entries.length} wines · {bottleTotal} bottles
-          </span>
-          <button className="small wl-full-btn" onClick={() => setFull(true)}>
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-            </svg>
-            Full screen
-          </button>
           <button className="primary small" onClick={() => window.print()}>Print / Save as PDF</button>
         </div>
-      </section>
+      </details>
 
       {sections.length > 1 && (
         <nav className="wl-jump" aria-label="Show only">

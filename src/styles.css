@@ -1422,3 +1422,16 @@ h3.set-group:first-of-type { margin-top: 2px; }
 .wd-rel-name { display: block; margin-bottom: 4px; }
 .wd-rel-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-btn.wd-rel-chip { padding: 3px 10px; min-height: 28px; font-size: 0.85rem; text-decoration: none; }
+
+/* Wine list: the list switcher with a small full-screen button beside it; options folded away */
+.wl-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.wl-top .list-modes { flex: 1; margin-bottom: 0; }
+.wl-top .wl-full-btn { flex: none; width: 40px; height: 38px; padding: 0; justify-content: center; }
+body.reading .wl-top { display: none !important; }
+.card.wl-fold { padding-top: 0; padding-bottom: 0; }
+.wl-fold > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 11px 0; cursor: pointer; list-style: none; }
+.wl-fold > summary::-webkit-details-marker { display: none; }
+.wl-fold > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); align-self: center; transition: transform 0.15s; }
+.wl-fold[open] > summary::before { transform: rotate(45deg); }
+.wl-fold[open] { padding-bottom: 1rem; }
+@media print { .wl-top { display: none !important; } }
