@@ -223,6 +223,7 @@ export default function Cellar() {
             {onTheWay > 0 && (
               <button className="primary icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals">📦 {onTheWay}</button>
             )}
+            <button className="primary icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles">🍷</button>
             <button className="primary icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell">💰</button>
             <button className="primary icon-btn add-btn" onClick={() => go("purchase")} aria-label="Add a purchase" title="Add a purchase">＋ Add</button>
           </>
@@ -372,6 +373,7 @@ export default function Cellar() {
           <span className="select-actions">
             {!allNya && <button type="button" onClick={() => setMoving(pickedWines)}>⇄ Move</button>}
             <button type="button" onClick={() => setListing([...picked])}>🏷️ For sale</button>
+            <button type="button" onClick={() => go(`open/${[...picked].join(",")}`)}>🍷 Open {picked.size}</button>
             <button type="button" className="primary" onClick={() => go(`sell/${[...picked].join(",")}`)}>💰 Sell {picked.size}</button>
           </span>
         </div>
@@ -394,7 +396,7 @@ export default function Cellar() {
           }}
         />
       )}
-      {!picked && list.some(sellable) && <p className="muted small center-text">Press and hold a wine to pick several to sell or move.</p>}
+      {!picked && list.some(sellable) && <p className="muted small center-text">Press and hold a wine to pick several to open, sell or move.</p>}
     </>
   );
 }

@@ -262,7 +262,7 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
 
       <h2 className="note-form-title">Sell bottles</h2>
 
-      {!finished && <SellPicker exclude={inSale} onPick={(w) => setLines((ls) => [...ls, lineFor(w)])} />}
+      {!finished && <WinePicker exclude={inSale} onPick={(w) => setLines((ls) => [...ls, lineFor(w)])} />}
 
       {lines.map((l) => (
         <SellLine
@@ -412,7 +412,8 @@ function SellLine({
   );
 }
 
-function SellPicker({ exclude, onPick }: { exclude: Set<string>; onPick: (w: Wine) => void }) {
+/** Search your cellar for a wine with bottles in stock (Sell, Open bottles). */
+export function WinePicker({ exclude, onPick, placeholder = "Add a wine to this sale: search your cellar…" }: { exclude: Set<string>; onPick: (w: Wine) => void; placeholder?: string }) {
   const { data } = useWorkbook();
   const [q, setQ] = useState("");
   const tokens = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -428,7 +429,7 @@ function SellPicker({ exclude, onPick }: { exclude: Set<string>; onPick: (w: Win
     : [];
   return (
     <div className="wine-picker sell-picker">
-      <input className="search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Add a wine to this sale: search your cellar…" />
+      <input className="search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} />
       {tokens.length > 0 && (
         <div className="choice-list">
           {results.map((w) => (

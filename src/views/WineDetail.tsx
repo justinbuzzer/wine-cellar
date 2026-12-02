@@ -36,9 +36,9 @@ function spotChoices(w: Wine, loc: Location): (string | null)[] {
 }
 
 /** Where bottles come from unless you choose: the first box/rack listed (also when it's the only one). */
-const firstSpot = (w: Wine, loc: Location): string | null => placementOf(w, loc).spots[0]?.spot ?? null;
+export const firstSpot = (w: Wine, loc: Location): string | null => placementOf(w, loc).spots[0]?.spot ?? null;
 
-function FromSpot({ w, loc, value, onChange }: { w: Wine; loc: Location; value: string | null; onChange: (s: string | null) => void }) {
+export function FromSpot({ w, loc, value, onChange }: { w: Wine; loc: Location; value: string | null; onChange: (s: string | null) => void }) {
   const xs = spotChoices(w, loc);
   if (!xs.length) return null;
   const p = placementOf(w, loc);
