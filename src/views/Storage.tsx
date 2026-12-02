@@ -6,7 +6,7 @@ import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
   columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, placementOf, rackSpot, sourcesOf, sourceLabel, spotName, boxName, isLooseSpot,
-  sourceKey, spotTotals, strays, topSpot, winesIn,
+  sourceKey, spotTotals, strays, topSpot, winesIn, boxColour,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { startStocktake, useStocktake } from "../stocktake";
@@ -33,7 +33,7 @@ function Overview() {
   const home = useMemo(() => spotTotals(data.wines, "Home"), [data.wines]);
   const cols = columnLetters(l.kcCols);
   const cell = (s: string, cls = "") => (
-    <a key={s} className={`spot-cell${cls}${kc.bySpot.get(s) ? "" : " empty"}`} href={spotHref("K Cellars", s)}>
+    <a key={s} className={`spot-cell${cls}${kc.bySpot.get(s) ? "" : " empty"}${boxColour(l, s) ? ` bx-${boxColour(l, s)}` : ""}`} href={spotHref("K Cellars", s)}>
       <span>{s}</span>
       <small>{kc.bySpot.get(s) ?? "·"}</small>
     </a>

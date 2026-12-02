@@ -14,7 +14,8 @@ import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { producerKey } from "../producers";
 import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../salesmodel";
-import { isSetUp, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
+import { boxColour, colourLabel, isSetUp, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
+import BoxMap from "./BoxMap";
 import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
 import type { Purchase } from "../purchasemodel";
@@ -305,6 +306,9 @@ export default function WineDetail({ id }: { id: string }) {
               <div className="where-row" key={sourceKey(s)}>
                 <a href={spotHref(s.loc, s.spot)}>
                   {s.loc} · <strong>{spotName(s.spot)}</strong>
+                  {s.loc === "K Cellars" && boxColour(data.layout, s.spot) && (
+                    <span className="muted small"> · <i className={`paint-dot bx-${boxColour(data.layout, s.spot)}`} aria-hidden="true" /> {colourLabel(boxColour(data.layout, s.spot)).toLowerCase()}</span>
+                  )}
                 </a>
                 <b>{s.n}</b>
                 {s.spot === null && isSetUp(data.layout, s.loc) ? (
@@ -313,6 +317,9 @@ export default function WineDetail({ id }: { id: string }) {
                   <button className="small" disabled={busy} onClick={() => setMoving({ from: s })}>Move</button>
                 )}
               </div>
+            ))}
+            {LOCATIONS.map((l) => (
+              <BoxMap key={l} layout={data.layout} loc={l} lit={sourcesOf(wine).filter((s) => s.loc === l && s.spot !== null).map((s) => ({ spot: s.spot! }))} />
             ))}
           </div>
         )}

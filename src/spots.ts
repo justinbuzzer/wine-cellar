@@ -26,10 +26,48 @@ export interface Layout {
   homeOverflow: boolean;
   /** Names you've given loose boxes, e.g. { L3: "Burgundy 2019" } (rows "Box name L3" in the settings table). */
   names: Record<string, string>;
+  /** Your boxes' colours, e.g. { C2: "burgundy" } (one "K Cellars box colours" row). Loose boxes are brown unless set. */
+  colours: Record<string, BoxColour>;
 }
 
+/** The colours your K Cellars boxes come in. */
+export type BoxColour = "black" | "green" | "burgundy" | "brown";
+export const BOX_COLOURS: { key: BoxColour; label: string }[] = [
+  { key: "black", label: "Black" },
+  { key: "green", label: "Dark green" },
+  { key: "burgundy", label: "Burgundy" },
+  { key: "brown", label: "Brown" },
+];
+const COLOURS_KEY = "K Cellars box colours";
+
+/** "A1: Black, C2: Burgundy" (as it reads in the settings sheet) → { A1: "black", C2: "burgundy" }. */
+function parseColours(v: Cell | undefined): Record<string, BoxColour> {
+  const out: Record<string, BoxColour> = {};
+  for (const part of String(v ?? "").split(/[,;\n]+/)) {
+    const m = /^\s*(.+?)\s*[:=]\s*(.+?)\s*$/.exec(part);
+    if (!m) continue;
+    const name = m[2].toLowerCase();
+    const c = BOX_COLOURS.find((x) => x.key === name || x.label.toLowerCase() === name);
+    if (c) out[m[1].toUpperCase()] = c.key;
+  }
+  return out;
+}
+
+const formatColours = (c: Record<string, BoxColour>) =>
+  Object.entries(c)
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([s, k]) => `${s}: ${BOX_COLOURS.find((x) => x.key === k)?.label ?? k}`)
+    .join(", ");
+
+/** A box's colour: as you set it, else brown for loose boxes; null when it has none (racks, top spots). */
+export function boxColour(l: Pick<Layout, "colours">, spot: string | null): BoxColour | null {
+  if (!spot) return null;
+  return l.colours?.[spot] ?? (/^L\d+$/.test(spot) ? "brown" : null);
+}
+export const colourLabel = (c: BoxColour | null) => (c ? BOX_COLOURS.find((x) => x.key === c)?.label ?? "" : "");
+
 export const DEFAULT_LAYOUT: Layout = {
-  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true, names: {},
+  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true, names: {}, colours: {},
 };
 
 /** The settings row that holds a box's name. */
@@ -41,7 +79,7 @@ export const MAX_ROWS = 20;
 export const MAX_LOOSE = 60;
 export const MAX_RACKS = 20;
 
-const KEYS: Record<Exclude<keyof Layout, "names">, string> = {
+const KEYS: Record<Exclude<keyof Layout, "names" | "colours">, string> = {
   kcCols: "K Cellars columns",
   kcRows: "K Cellars rows",
   kcRow1: "K Cellars row 1 is at the",
@@ -72,6 +110,7 @@ export function layoutFromRows(rows: Record<string, Cell>[]): Layout {
         .map((r) => [/^box name\s+(.+)$/i.exec(String(r["Setting"] ?? "").trim())?.[1]?.trim(), String(r["Value"] ?? "").trim()] as const)
         .filter((x): x is [string, string] => !!x[0] && !!x[1]),
     ),
+    colours: parseColours(v.get(COLOURS_KEY.toLowerCase())),
   };
 }
 
@@ -85,6 +124,7 @@ export function layoutRows(l: Layout): [string, Cell][] {
     [KEYS.kcLoose, l.kcLoose],
     [KEYS.homeRacks, l.homeRacks],
     [KEYS.homeOverflow, l.homeOverflow ? "Yes" : "No"],
+    [COLOURS_KEY, formatColours(l.colours ?? {})],
   ];
 }
 

@@ -9,7 +9,9 @@ import { moveBottles, type Move } from "../inventory";
 import { pullKey, pullList, pullText, type PullGroup } from "../lineupmodel";
 import { tastingDay, tastingTitle, type Reservation } from "../reservemodel";
 import { href } from "../router";
-import { sourceKey, spotName } from "../spots";
+import { boxColour, sourceKey, spotName } from "../spots";
+import BoxMap from "./BoxMap";
+import type { Location } from "../locations";
 import { describeError, useWorkbook } from "../store";
 import { bottles, TypeDot, useToast } from "../ui";
 
@@ -49,6 +51,9 @@ export default function PullList({ t }: { t: Reservation }) {
   const [busy, setBusy] = useState(false);
   const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
   const groups = useMemo(() => pullList(t, wineById, state.picks), [t, wineById, state.picks]);
+  // Boxes numbered in the list's order, so the map and the list match.
+  const placed = groups.filter((g) => g.loc !== "nya" && g.spot !== null).map((g, i) => ({ g, n: i + 1 }));
+  const numberOf = new Map(placed.map((p) => [p.g, p.n] as const));
   const update = (s: PullState) => {
     setState(s);
     savePull(t.id, s);
@@ -130,11 +135,21 @@ export default function PullList({ t }: { t: Reservation }) {
           <p className="muted">Every bottle for this tasting has been opened.</p>
         </section>
       ) : (
+        <>
+        {(["K Cellars", "Home"] as Location[]).map((l) => (
+          <BoxMap key={l} layout={data.layout} loc={l} lit={placed.filter((p) => p.g.loc === l).map((p) => ({ spot: p.g.spot!, label: String(p.n) }))} />
+        ))}
         <section className="card pl-list">
           {groups.map((g, k) => (
             <div key={`${g.loc}-${g.spot}`} className="pl-group">
               {(k === 0 || groups[k - 1].loc !== g.loc) && <h3 className="pl-loc">{g.loc === "nya" ? "🚚 Not arrived yet" : g.loc}</h3>}
-              {g.loc !== "nya" && <div className="pl-box">{groupName(g)}</div>}
+              {g.loc !== "nya" && (
+                <div className="pl-box">
+                  {numberOf.get(g) !== undefined && <span className="bmap-num">{numberOf.get(g)}</span>}
+                  {g.loc === "K Cellars" && boxColour(data.layout, g.spot) && <i className={`paint-dot bx-${boxColour(data.layout, g.spot)}`} aria-hidden="true" />}
+                  {groupName(g)}
+                </div>
+              )}
               {g.items.map((i) => {
                 const on = ticked.has(i.key);
                 const other = i.others[0];
@@ -176,6 +191,7 @@ export default function PullList({ t }: { t: Reservation }) {
             )}
           </div>
         </section>
+        </>
       )}
     </>
   );

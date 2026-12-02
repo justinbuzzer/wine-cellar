@@ -197,6 +197,39 @@ button.link { border: none; background: none; color: var(--accent); padding: 4px
 .fhead-sum strong { color: var(--text); }
 .fhead-actions { display: flex; gap: 4px; flex: none; margin-left: auto; }
 button.icon-btn { height: 2.25rem; min-width: 2.25rem; padding: 0 0.25rem; font-size: 1rem; line-height: 1; white-space: nowrap; letter-spacing: -2px; }
+/* Box colours (set on the Edit layout screen) and the box map */
+.bx-black { --bx: #1b1b1b; }
+.bx-green { --bx: #1f4a32; }
+.bx-burgundy { --bx: #6d1a2a; }
+.bx-brown { --bx: #8a6440; }
+.spot-cell[class*="bx-"], .paint-loose[class*="bx-"] { background: var(--bx); color: #f3ece2; border-color: rgba(128, 128, 128, 0.55); }
+.bx-black.spot-cell, .bx-black.bmap-c, .bx-black.paint-dot { border-color: rgba(243, 236, 226, 0.5); }
+.spot-cell[class*="bx-"] small { color: #f3ece2; }
+.spot-cell[class*="bx-"].empty small { color: rgba(243, 236, 226, 0.6); }
+.paint-dot { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 3px; vertical-align: -0.05em; background: var(--bx); border: 1px solid rgba(128, 128, 128, 0.55); }
+.paint { margin-top: 10px; }
+.paint-head { border-top: none; }
+.paint-sw { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.paint-sw .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
+.paint-col { font: inherit; font-size: 0.75rem; background: none; border: 1px dashed var(--border); border-radius: 6px; padding: 2px 0; cursor: pointer; }
+.paint-cell { cursor: pointer; }
+.paint-loose { cursor: pointer; font: inherit; }
+.bmap-wrap { margin: 8px 0 2px; max-width: 420px; }
+.bmap { display: grid; gap: 3px; }
+.bmap-h { font-size: 0.66rem; color: var(--muted); text-align: center; align-self: center; }
+.bmap-c { height: 20px; border-radius: 4px; border: 1px solid rgba(128, 128, 128, 0.45); background: var(--chip); opacity: 0.4; display: grid; place-items: center; font-size: 0.72rem; font-weight: 700; color: var(--text); text-decoration: none; }
+.bmap-c[class*="bx-"] { background: var(--bx); color: #f3ece2; }
+.bmap-c.top { height: 12px; border-style: dashed; background: transparent; opacity: 0.3; }
+.bmap-c.lit { opacity: 1; outline: 2.5px solid var(--gold); outline-offset: 1px; position: relative; z-index: 1; }
+.bmap-c.lit.pulse { animation: bmap-pulse 1.4s ease-in-out infinite; }
+@keyframes bmap-pulse { 0%, 100% { outline-offset: 1px; } 50% { outline-offset: 4px; } }
+@media (prefers-reduced-motion: reduce) { .bmap-c.lit.pulse { animation: none; } }
+.bmap-loose, .bmap-racks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.bmap-racks { margin: 8px 0 2px; max-width: 420px; }
+.bmap-loose .bmap-c, .bmap-racks .bmap-c { min-width: 28px; padding: 0 4px; font-size: 0.66rem; font-weight: 500; }
+.bmap-loose .bmap-c.lit, .bmap-racks .bmap-c.lit { font-weight: 700; font-size: 0.72rem; }
+.bmap-num { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--gold); color: #fff; font-size: 0.75rem; font-weight: 700; margin-right: 6px; }
+.pl-box .paint-dot { margin-right: 6px; }
 /* Open bottles */
 .ob-line { padding: 8px 12px; }
 .ob-head { border-top: none; padding-top: 2px; }

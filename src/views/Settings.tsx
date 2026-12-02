@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { href } from "../router";
 import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
 import { msal, signOut } from "../auth";
@@ -11,14 +11,14 @@ import { STOCKTAKE_EVERY, type AppPrefs } from "../prefs";
 import { Fold, InstallButton, useFold } from "../ui";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
-  type Layout, spotName,
+  type Layout, spotName, BOX_COLOURS, boxColour, colourLabel, type BoxColour,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 
-const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose"] as const;
+const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "colours"] as const;
 const HOME_KEYS = ["homeRacks", "homeOverflow"] as const;
 
 /** #/settings, or #/settings/layout to open the storage layout cards. */
@@ -99,26 +99,7 @@ export default function Settings({ arg }: { arg?: string }) {
           onChange={(kcLoose) => set({ kcLoose })}
         />
 
-        {hasGrid(f) && (
-          <div className="spot-grid preview" style={{ gridTemplateColumns: `28px repeat(${cols.length}, minmax(0, 1fr))` }}>
-            <span />
-            {cols.map((c) => <span key={c} className="spot-head">{c}</span>)}
-            {f.kcOverflow && (
-              <>
-                <span className="spot-head">top</span>
-                {cols.map((c) => <span key={c} className="spot-cell top"><span>{topSpot(c)}</span></span>)}
-              </>
-            )}
-            {drawnRows(f).map((r) => (
-              <Row key={r} r={r} cols={cols} />
-            ))}
-          </div>
-        )}
-        {f.kcLoose > 0 && (
-          <div className="chips preview-chips">
-            {Array.from({ length: f.kcLoose }, (_, i) => <span key={i} className="chip">{spotName(looseSpot(i + 1))}</span>)}
-          </div>
-        )}
+        <PaintBoxes f={f} cols={cols} onChange={(colours) => set({ colours })} />
       </Fold>
 
       <Fold title="Home fridge" summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
@@ -446,12 +427,74 @@ function TextSizeCard() {
   );
 }
 
-function Row({ r, cols }: { r: number; cols: string[] }) {
+/**
+ * The K Cellars grid, to paint your boxes' colours: pick a colour, then tap boxes, or a
+ * column letter for the whole stack; tapping again clears. Loose boxes are brown unless
+ * painted. This is the only place colours change; the rest of the app just shows them.
+ */
+function PaintBoxes({ f, cols, onChange }: { f: Layout; cols: string[]; onChange: (colours: Record<string, BoxColour>) => void }) {
+  const [brush, setBrush] = useState<BoxColour>("black");
+  const rows = drawnRows(f);
+  const paint = (spots: string[]) => {
+    const next = { ...f.colours };
+    // A whole column clears only when every box in it is already this colour.
+    const clear = spots.every((x) => boxColour(f, x) === brush);
+    for (const x of spots) {
+      if (clear) delete next[x];
+      else next[x] = brush;
+    }
+    onChange(next);
+  };
+  const cell = (spot: string) => {
+    const c = boxColour(f, spot);
+    return (
+      <button key={spot} type="button" className={`spot-cell paint-cell${c ? ` bx-${c}` : ""}`} onClick={() => paint([spot])} aria-label={`${spot}${c ? `, ${colourLabel(c)}` : ""}`}>
+        <span>{spot}</span>
+      </button>
+    );
+  };
+  if (!hasGrid(f) && !f.kcLoose) return null;
   return (
-    <>
-      <span className="spot-head">{r}</span>
-      {cols.map((c) => <span key={c} className="spot-cell"><span>{`${c}${r}`}</span></span>)}
-    </>
+    <div className="paint">
+      <div className="set-row paint-head">
+        <span>Box colours</span>
+      </div>
+      <div className="paint-sw" role="radiogroup" aria-label="Colour to paint">
+        {BOX_COLOURS.map((c) => (
+          <button key={c.key} type="button" role="radio" aria-checked={brush === c.key} className={`chip-btn${brush === c.key ? " on" : ""}`} onClick={() => setBrush(c.key)}>
+            <i className={`paint-dot bx-${c.key}`} aria-hidden="true" /> {c.label}
+          </button>
+        ))}
+      </div>
+      {hasGrid(f) && (
+        <div className="spot-grid preview" style={{ gridTemplateColumns: `28px repeat(${cols.length}, minmax(0, 1fr))` }}>
+          <span />
+          {cols.map((c) => (
+            <button key={c} type="button" className="spot-head paint-col" aria-label={`Paint column ${c}`} onClick={() => paint(rows.map((r) => `${c}${r}`))}>{c}</button>
+          ))}
+          {f.kcOverflow && (
+            <>
+              <span className="spot-head">top</span>
+              {cols.map((c) => <span key={c} className="spot-cell top"><span>{topSpot(c)}</span></span>)}
+            </>
+          )}
+          {rows.map((r) => (
+            <Fragment key={r}>
+              <span className="spot-head">{r}</span>
+              {cols.map((c) => cell(`${c}${r}`))}
+            </Fragment>
+          ))}
+        </div>
+      )}
+      {f.kcLoose > 0 && (
+        <div className="chips preview-chips">
+          {Array.from({ length: f.kcLoose }, (_, i) => looseSpot(i + 1)).map((x) => (
+            <button key={x} type="button" className={`chip paint-loose bx-${boxColour(f, x)}`} onClick={() => paint([x])}>{spotName(x)}</button>
+          ))}
+        </div>
+      )}
+      <p className="muted small set-note">Pick a colour, then tap boxes; a column letter paints the whole stack. Tap again to clear.</p>
+    </div>
   );
 }
 
