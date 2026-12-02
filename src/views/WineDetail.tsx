@@ -305,10 +305,11 @@ export default function WineDetail({ id }: { id: string }) {
             {sourcesOf(wine).map((s) => (
               <div className="where-row" key={sourceKey(s)}>
                 <a href={spotHref(s.loc, s.spot)}>
-                  {s.loc} · <strong>{spotName(s.spot)}</strong>
+                  {s.loc} ·{" "}
                   {s.loc === "K Cellars" && boxColour(data.layout, s.spot) && (
-                    <span className="muted small"> · <i className={`paint-dot bx-${boxColour(data.layout, s.spot)}`} aria-hidden="true" /> {colourLabel(boxColour(data.layout, s.spot)).toLowerCase()}</span>
-                  )}
+                    <i className={`paint-dot bx-${boxColour(data.layout, s.spot)}`} title={colourLabel(boxColour(data.layout, s.spot))} aria-hidden="true" />
+                  )}{" "}
+                  <strong>{spotName(s.spot)}</strong>
                 </a>
                 <b>{s.n}</b>
                 {s.spot === null && isSetUp(data.layout, s.loc) ? (
@@ -318,9 +319,15 @@ export default function WineDetail({ id }: { id: string }) {
                 )}
               </div>
             ))}
-            {LOCATIONS.map((l) => (
-              <BoxMap key={l} layout={data.layout} loc={l} lit={sourcesOf(wine).filter((s) => s.loc === l && s.spot !== null).map((s) => ({ spot: s.spot! }))} />
-            ))}
+            {/* The map only when asked for: tap "Map" to see the box (or rack) lit up. */}
+            {sourcesOf(wine).some((s) => s.spot !== null && isSetUp(data.layout, s.loc)) && (
+              <details className="wd-map">
+                <summary>Map</summary>
+                {LOCATIONS.map((l) => (
+                  <BoxMap key={l} layout={data.layout} loc={l} lit={sourcesOf(wine).filter((s) => s.loc === l && s.spot !== null).map((s) => ({ spot: s.spot! }))} />
+                ))}
+              </details>
+            )}
           </div>
         )}
         {/* Kept at the bottom of the screen: the main action, Sell, and the rest under More. */}
