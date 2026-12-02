@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Invoice } from "../invoicemodel";
 import { invoiceFile, labelHints, LabelReaderError, readInvoice, type LabelResult } from "../label";
 import { useWorkbook } from "../store";
@@ -13,7 +13,21 @@ type InvoiceFile = { key: string; mediaType: string; data: string; preview: stri
  * (one bottle or a line-up) give a line per wine. Files are sent once to be read,
  * then dropped: nothing is saved.
  */
-export default function PurchasePhotos({ onInvoice, onBottles }: { onInvoice: (inv: Invoice) => void; onBottles: (bottles: LabelResult[]) => void }) {
+export default function PurchasePhotos({
+  onInvoice, onBottles,
+  invoiceText = "🧾 Scan invoice", bottlesText = "📷 Bottle photos", docName = "invoice", bottlesFirst = false,
+  hint = "An invoice (PDF, screenshot or photo) fills in the merchant, date and every wine with its price. Bottle photos: one bottle or a line-up.",
+}: {
+  onInvoice: (inv: Invoice) => void;
+  onBottles: (bottles: LabelResult[]) => void;
+  invoiceText?: string;
+  bottlesText?: string;
+  /** What the document is called: "invoice", "delivery note". */
+  docName?: string;
+  bottlesFirst?: boolean;
+  /** null: no line under the buttons. */
+  hint?: ReactNode | null;
+}) {
   const { data } = useWorkbook();
   const input = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<"idle" | "invoice" | "bottles">("idle");
@@ -47,7 +61,7 @@ export default function PurchasePhotos({ onInvoice, onBottles }: { onInvoice: (i
     try {
       const inv = await readInvoice(files.map(({ mediaType, data: d }) => ({ mediaType, data: d })), labelHints(data));
       if (!inv.readable || !inv.lines.length) {
-        setError("No wines could be read from this invoice. Try the PDF, or a sharper photo of each page.");
+        setError(`No wines could be read from this ${docName}. Try the PDF, or a sharper photo of each page.`);
         return;
       }
       onInvoice(inv);
@@ -79,13 +93,11 @@ export default function PurchasePhotos({ onInvoice, onBottles }: { onInvoice: (i
       {picker}
       {mode === "idle" && (
         <>
-          <div className="actions label-buttons">
-            <button type="button" className="primary label-button" onClick={() => input.current?.click()}>🧾 Scan invoice</button>
-            <button type="button" className="label-button" onClick={() => setMode("bottles")}>📷 Bottle photos</button>
+          <div className={`actions label-buttons${bottlesFirst ? " bottles-first" : ""}`}>
+            <button type="button" className={`label-button${bottlesFirst ? "" : " primary"}`} onClick={() => input.current?.click()}>{invoiceText}</button>
+            <button type="button" className={`label-button${bottlesFirst ? " primary" : ""}`} onClick={() => setMode("bottles")}>{bottlesText}</button>
           </div>
-          <p className="muted small">
-            An invoice (PDF, screenshot or photo) fills in the merchant, date and every wine with its price. Bottle photos: one bottle or a line-up.
-          </p>
+          {hint !== null && <p className="muted small">{hint}</p>}
         </>
       )}
 
@@ -103,7 +115,7 @@ export default function PurchasePhotos({ onInvoice, onBottles }: { onInvoice: (i
           </div>
           <div className="actions">
             <button type="button" className="primary" disabled={busy || !files.length} onClick={() => void read()}>
-              {busy ? "Reading the invoice…" : "Read invoice"}
+              {busy ? `Reading the ${docName}…` : `Read ${docName}`}
             </button>
             {files.length < MAX_FILES && !busy && <button type="button" onClick={() => input.current?.click()}>+ Add a page</button>}
             {!busy && <button type="button" className="link" onClick={reset}>Cancel</button>}

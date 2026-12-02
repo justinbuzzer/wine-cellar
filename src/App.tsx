@@ -27,6 +27,7 @@ import Settings from "./views/Settings";
 import Storage from "./views/Storage";
 import GroupBuys from "./views/GroupBuys";
 import Blind from "./views/Blind";
+import Arrivals from "./views/Arrivals";
 import { LogoProvider } from "./logos";
 import { BRAND, BrandLogo } from "./brand";
 import { retrySync, useSyncStatus } from "./syncstatus";
@@ -148,7 +149,7 @@ function SyncDot() {
 function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
   const route = useRoute();
   const section =
-    route[0] === "wine" || route[0] === "add" || route[0] === "edit" || route[0] === "purchase" || route[0] === "sell" || route[0] === "stocktake" || route[0] === "storage" || !route[0]
+    route[0] === "wine" || route[0] === "arrivals" || route[0] === "add" || route[0] === "edit" || route[0] === "purchase" || route[0] === "sell" || route[0] === "stocktake" || route[0] === "storage" || !route[0]
       ? "cellar"
       : route[0] === "note" || route[0] === "blind"
         ? "notes"
@@ -231,7 +232,9 @@ function Routes() {
     case "add":
       return <WineForm key="add" />;
     case "purchase":
-      return <PurchaseForm key={`${arg ?? "purchase"}-${sub ?? ""}`} startGroup={arg === "group"} wineId={arg === "wine" ? sub : undefined} />;
+      return <PurchaseForm key={`${arg ?? "purchase"}-${sub ?? ""}`} startGroup={arg === "group"} wineId={arg === "wine" ? sub : undefined} fromPhoto={arg === "photo"} />;
+    case "arrivals":
+      return <Arrivals />;
     case "blind":
       return <Blind />;
     case "groupbuys":

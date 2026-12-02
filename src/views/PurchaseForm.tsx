@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { appellationsOf } from "../appellations";
 import { config } from "../config";
 import { formatPrice, norm, shortName, type Cell, type Wine } from "../data";
@@ -17,6 +17,7 @@ import { logPurchases, purchaseRow } from "../purchases";
 import { groupBottles, planInvoice, type Invoice, type InvoicePlan } from "../invoicemodel";
 import { labelFields, labelReaderOn, matchLabel, type LabelResult } from "../label";
 import PurchasePhotos from "./PurchasePhotos";
+import { takePurchaseSeed } from "../purchaseseed";
 import type { AppPrefs } from "../prefs";
 
 // ---- state ----------------------------------------------------------------------
@@ -152,8 +153,11 @@ function validate(l: Line, group = false): string | null {
 
 // ---- component ------------------------------------------------------------------
 
-/** #/purchase, #/purchase/group, or #/purchase/wine/<id> (from a wine's page: that wine on a line, ready to fill in). */
-export default function PurchaseForm({ startGroup = false, wineId }: { startGroup?: boolean; wineId?: string }) {
+/**
+ * #/purchase, #/purchase/group, #/purchase/wine/<id> (from a wine's page: that wine on a line,
+ * ready to fill in), or #/purchase/photo (from Arrivals: bottles in a photo that weren't on their way).
+ */
+export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = false }: { startGroup?: boolean; wineId?: string; fromPhoto?: boolean }) {
   const { data, putWine, putGroupBuys, putPurchases } = useWorkbook();
   const toast = useToast();
   const resolveSpot = useResolveSpot();
@@ -167,8 +171,8 @@ export default function PurchaseForm({ startGroup = false, wineId }: { startGrou
     if (kept.some((l) => l.kind === "existing" && l.wineId === fromWine && l.state !== "saved")) return kept;
     return [...kept.filter((l) => l.kind !== "pick"), { ...blankLine(), kind: "existing", wineId: fromWine }];
   });
-  /** Where Back and Done go: the wine's page when you came from it. */
-  const home = fromWine ? `wine/${fromWine}` : "cellar";
+  /** Where Back and Done go: the wine's page or Arrivals when you came from there. */
+  const home = fromWine ? `wine/${fromWine}` : fromPhoto ? "arrivals" : "cellar";
   const [restored, setRestored] = useState(!!initial);
   const [busy, setBusy] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -225,6 +229,25 @@ export default function PurchaseForm({ startGroup = false, wineId }: { startGrou
     setScan({ inv, plan });
     setShowErrors(false);
   }
+  // From Arrivals: those bottles as lines, already arrived where Arrivals said (once, on opening).
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!fromPhoto || seeded.current) return;
+    seeded.current = true;
+    const s = takePurchaseSeed();
+    if (!s) return;
+    addLines(s.lines.map((l) => lineFromLabel(l.label, l.bottles, l.price, l.check)));
+    setShared((sh) => ({
+      ...sh,
+      nya: false,
+      where: s.where,
+      spot: s.spot,
+      source: s.merchant ? knownSource(s.merchant) : sh.source,
+      date: s.date && s.date <= todayIso() ? s.date : sh.date,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function fromBottles(bottles: LabelResult[]) {
     const groups = groupBottles(bottles);
     if (!groups.length) {
@@ -452,7 +475,7 @@ export default function PurchaseForm({ startGroup = false, wineId }: { startGrou
 
   return (
     <>
-      <a className="back" href={href(home)}>{fromWine ? "← Back to the wine" : "← Cellar"}</a>
+      <a className="back" href={href(home)}>{fromWine ? "← Back to the wine" : fromPhoto ? "← Arrivals" : "← Cellar"}</a>
       {restored && !allSaved && (
         <div className="notice">
           Restored your unsaved purchase. <button className="link" onClick={() => discard(true)}>Discard it</button>
@@ -592,7 +615,7 @@ export default function PurchaseForm({ startGroup = false, wineId }: { startGrou
             {shared.group ? (
               <button className="primary" onClick={() => { discard(); go("groupbuys"); }}>Done: see Group Buys</button>
             ) : (
-              <button className="primary" onClick={() => { discard(); go(home); }}>{fromWine ? "Done: back to the wine" : "Done: back to Cellar"}</button>
+              <button className="primary" onClick={() => { discard(); go(home); }}>{fromWine ? "Done: back to the wine" : fromPhoto ? "Done: back to Arrivals" : "Done: back to Cellar"}</button>
             )}
           </div>
         ) : linesDone ? null : (
