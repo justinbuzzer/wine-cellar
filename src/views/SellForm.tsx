@@ -11,6 +11,9 @@ import { bottles, Stepper, TypeDot, useToast } from "../ui";
 import { placementOf, spotName } from "../spots";
 import { useHeld } from "./Reserved";
 import { heldText, type Held } from "../reservemodel";
+import { groupBottles } from "../invoicemodel";
+import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";
+import LabelFill from "./LabelFill";
 
 // Selling several wines in one go: one line per wine (where from, how many,
 // price per bottle), with the date, buyer and notes shared by the whole order.
@@ -34,6 +37,10 @@ interface Line {
   message?: string;
   /** Once saved: what Undo needs. */
   saleId?: string | null;
+  /** Bottles of it in the photos. */
+  seen?: number;
+  /** The sale list its asking price came from. */
+  askedFrom?: string;
 }
 interface Shared {
   date: string;
@@ -134,6 +141,9 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
   const [lines, setLines] = useState<Line[]>(initial.lines);
   const [restored, setRestored] = useState(initial.restored);
   const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState(false);
+  /** In the photo, but not in your cellar. */
+  const [extras, setExtras] = useState<{ key: string; label: LabelResult; bottles: number }[]>([]);
   const [tried, setTried] = useState(false);
 
   const finished = lines.length > 0 && lines.every((l) => l.state === "saved");
@@ -245,11 +255,60 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
     saveDraft(null);
     setShared({ date: todayIso(), buyer: "", notes: "" });
     setLines([]);
+    setExtras([]);
     setRestored(false);
     setTried(false);
   }
 
   const inSale = new Set(lines.map((l) => l.wineId));
+
+  /** A wine's asking price on your sale lists (the most recently added), if it's on one. */
+  const askingFor = (wineId: string): { price: number; list: string } | null => {
+    const r = data.saleLists
+      .filter((x) => x.wineId === wineId && x.asking !== null)
+      .sort((a, b) => (b.added ?? "").localeCompare(a.added ?? ""))[0];
+    return r ? { price: r.asking!, list: r.listName } : null;
+  };
+
+  /** The wines in the photo become lines (with their asking price); the rest are listed apart. */
+  function fromPhoto(found: LabelResult[]) {
+    setPhoto(false);
+    const groups = groupBottles(found);
+    if (!groups.length) {
+      toast({ text: "No wine labels could be read in that photo.", error: true });
+      return;
+    }
+    const inStock = data.wines.filter((w) => w.wineId && sellable(w));
+    const more: { key: string; label: LabelResult; bottles: number }[] = [];
+    let next = lines;
+    let hits = 0;
+    for (const g of groups) {
+      const m = matchLabel(g.label, inStock, []).filter((x) => x.kind === "cellar");
+      const pick = m.find((x) => x.exact) ?? (m.length === 1 ? m[0] : null);
+      const w = pick ? (pick.wine as Wine) : null;
+      if (!w) {
+        more.push({ key: newKey(), label: g.label, bottles: g.count });
+        continue;
+      }
+      hits++;
+      const have = next.find((l) => l.wineId === w.wineId && l.state !== "saved");
+      if (have) {
+        next = next.map((l) => (l === have ? { ...l, bottles: Math.min(stock(w, l.from), l.bottles + g.count), seen: (l.seen ?? 0) + g.count } : l));
+      } else {
+        const line = lineFor(w);
+        const a = line.price ? null : askingFor(w.wineId!);
+        next = [...next, { ...line, bottles: Math.max(1, Math.min(stock(w, line.from), g.count)), seen: g.count, ...(a ? { price: String(a.price), askedFrom: a.list } : {}) }];
+      }
+    }
+    setLines(next);
+    setExtras((e) => [...e, ...more]);
+    toast({
+      text: [
+        hits ? `${hits} wine${hits === 1 ? "" : "s"} from your cellar` : "Nothing in the photo is in your cellar",
+        more.length ? `${more.length} not in your cellar` : null,
+      ].filter(Boolean).join(" · ") + ".",
+    });
+  }
 
   return (
     <>
@@ -262,7 +321,34 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
 
       <h2 className="note-form-title">Sell bottles</h2>
 
+      {!finished && labelReaderOn() && (
+        <div className="actions label-buttons">
+          <button type="button" className="primary label-button" aria-expanded={photo} onClick={() => setPhoto((v) => !v)}>{photo ? "Close" : "📷 Bottles"}</button>
+        </div>
+      )}
+      {!finished && photo && (
+        <section className="card st-find">
+          <LabelFill onBottles={fromPhoto} />
+        </section>
+      )}
+
       {!finished && <WinePicker exclude={inSale} onPick={(w) => setLines((ls) => [...ls, lineFor(w)])} />}
+
+      {!finished && extras.length > 0 && (
+        <section className="card ar-order">
+          <div className="ar-order-head">
+            <strong>In the photo, not in your cellar</strong>
+          </div>
+          {extras.map((x) => (
+            <div key={x.key} className="ar-row">
+              <span className="ar-name">
+                {bottleTitle(x.label)} <span className="muted">×{x.bottles}</span>
+              </span>
+              <button type="button" className="link" aria-label={`Leave out ${bottleTitle(x.label)}`} onClick={() => setExtras((e) => e.filter((y) => y.key !== x.key))}>✕</button>
+            </div>
+          ))}
+        </section>
+      )}
 
       {lines.map((l) => (
         <SellLine
@@ -355,6 +441,7 @@ function SellLine({
             line.wineId
           )}
         </h3>
+        {line.seen !== undefined && line.state !== "saved" && <span className="ar-seen">📷 {line.seen}</span>}
         {!locked && <button type="button" className="link" aria-label="Remove this wine" onClick={onRemove}>✕</button>}
       </div>
       {line.message && <p className={line.state === "error" ? "warn" : "ok"}>{line.message}</p>}
@@ -389,7 +476,8 @@ function SellLine({
               <Stepper value={Math.min(line.bottles, max)} min={1} max={max} onChange={(n) => onChange({ bottles: n })} />
             </Label>
             <Label text="Sold for, per bottle (S$)">
-              <input value={line.price} inputMode="decimal" placeholder="e.g. 180" disabled={locked} aria-invalid={!!problem && num(line.price) === null} onChange={(e) => onChange({ price: e.target.value })} />
+              <input value={line.price} inputMode="decimal" placeholder="e.g. 180" disabled={locked} aria-invalid={!!problem && num(line.price) === null} onChange={(e) => onChange({ price: e.target.value, askedFrom: undefined })} />
+              {line.askedFrom && <span className="muted small">Asking price, from {line.askedFrom}</span>}
             </Label>
           </div>
           <div className="row-2">
