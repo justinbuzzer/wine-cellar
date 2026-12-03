@@ -87,7 +87,7 @@ export default function Sales({ period }: { period?: string }) {
           )}
         </div>
         {data.sales.length === 0 ? (
-          <p className="muted">Nothing sold yet. Use 💰 Sell on a wine's page and it appears here.</p>
+          <p className="muted">Nothing sold yet.</p>
         ) : shown.length === 0 ? (
           <p className="muted">Nothing sold in this period.</p>
         ) : (
@@ -138,7 +138,7 @@ export default function Sales({ period }: { period?: string }) {
             <section className="card">
               <h2>By time kept</h2>
               {held.length === 0 ? (
-                <p className="muted">Add the year you bought a wine when you sell it to see how holding time affects the return.</p>
+                <p className="muted">Add the year bought when you sell to see this.</p>
               ) : (
                 <GroupTable groups={held} first="Kept" />
               )}

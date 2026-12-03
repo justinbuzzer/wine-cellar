@@ -80,7 +80,7 @@ function Index() {
       </div>
       {list.length === 0 ? (
         <section className="card">
-          <p>Nothing reserved yet. Start a tasting here, or tap ⋯ More → 🔒 Reserve on a wine.</p>
+          <p>Nothing reserved yet.</p>
         </section>
       ) : (
         <>
@@ -491,7 +491,7 @@ function Editor({ id }: { id: string | null }) {
           {tasting ? (
             <button className="link" disabled={busy} onClick={() => { setDraft(base); setDetails(false); }}>Undo changes</button>
           ) : (
-            <button className="link" disabled={busy} onClick={() => go("reserved")}>Discard</button>
+            <button className="link danger" disabled={busy} onClick={() => go("reserved")}>Discard</button>
           )}
         </div>
       )}

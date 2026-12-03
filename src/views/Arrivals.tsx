@@ -6,8 +6,8 @@
 import { useMemo, useState } from "react";
 import { lastPurchaseOf } from "../corrections";
 import { shortName, type Wine } from "../data";
-import { arriveGroupBuyWines } from "../groupbuys";
-import { markArrived } from "../inventory";
+import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../groupbuys";
+import { markArrived, undoArrived } from "../inventory";
 import { groupBottles, planInvoice, type Invoice } from "../invoicemodel";
 import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";
 import { LOCATIONS, type Location } from "../locations";
@@ -154,6 +154,8 @@ export default function Arrivals() {
       if (!resolved.has(s)) resolved.set(s, await resolveSpot(s));
       return resolved.get(s) ?? null;
     };
+    const before = chosen.map((w) => ({ ...w }));
+    const gbBefore = data.groupBuys;
     try {
       for (const w of chosen) {
         setStep(`${done + 1} of ${chosen.length}`);
@@ -163,7 +165,22 @@ export default function Arrivals() {
       // Their Group Buy lines (where you bought them in one) have arrived too.
       const gb = await arriveGroupBuyWines(file, chosen.map((w) => w.wineId!)).catch(() => null);
       if (gb) putGroupBuys(gb);
-      toast({ text: `${done} wine${done === 1 ? "" : "s"} arrived at ${loc} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.` });
+      const ticked = gb ? newlyArrived(gbBefore, gb) : [];
+      toast({
+        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${loc} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.`,
+        action: {
+          label: "Undo",
+          run: async () => {
+            try {
+              for (const w of before) putWine(await undoArrived(file, w));
+              if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(file, ticked));
+              toast({ text: "Undone: back on their way." });
+            } catch (e) {
+              toast({ text: describeError(e), error: true });
+            }
+          },
+        },
+      });
       setTicked(new Set());
       setSeen(new Map());
       setOwn({});

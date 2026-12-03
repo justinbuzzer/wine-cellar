@@ -478,7 +478,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
       <a className="back" href={href(home)}>{fromWine ? "← Back to the wine" : fromPhoto ? "← Arrivals" : "← Cellar"}</a>
       {restored && !allSaved && (
         <div className="notice">
-          Restored your unsaved purchase. <button className="link" onClick={() => discard(true)}>Discard it</button>
+          Restored your unsaved purchase. <button className="link danger" onClick={() => discard(true)}>Discard it</button>
         </div>
       )}
 
@@ -511,7 +511,6 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
                 onChange={(e) => setShared({ ...shared, groupName: e.target.value })}
               />
             </label>
-            <p className="muted small">Your share goes into your cellar. Everyone's share is tracked under Group Buys: arrived, paid and handed over.</p>
           </>
         )}
       </section>

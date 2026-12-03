@@ -30,7 +30,7 @@ export default function Blind() {
         <NotesModes on="blind" />
         <h2>Blind tastings</h2>
         <section className="card">
-          <p className="muted">No blind tastings with guesses yet. Start one with 🕶️ on a new note.</p>
+          <p className="muted">No blind tastings yet.</p>
         </section>
       </div>
     );

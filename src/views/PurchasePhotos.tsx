@@ -120,7 +120,7 @@ export default function PurchasePhotos({
             {files.length < MAX_FILES && !busy && <button type="button" onClick={() => input.current?.click()}>+ Add a page</button>}
             {!busy && <button type="button" className="link" onClick={reset}>Cancel</button>}
           </div>
-          <p className="muted small">Sent once to be read, then thrown away. Nothing is saved.</p>
+          <p className="muted small">Not saved.</p>
         </>
       )}
 

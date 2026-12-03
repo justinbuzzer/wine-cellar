@@ -73,7 +73,7 @@ export default function Settings({ arg }: { arg?: string }) {
       <h3 className="set-group">Storage layout</h3>
       <Fold id="set-kc" title="K Cellars boxes" summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
         <div className="set-fold-extra">
-          <span className="muted small">Saved in your workbook, so every device uses the same layout.</span>
+          <span />
           <a href={href("storage")}>View boxes →</a>
         </div>
         <Num label="Columns" hint={cols.length ? `${cols[0]}–${cols[cols.length - 1]}` : "none"} value={f.kcCols} max={MAX_COLS} onChange={(kcCols) => set({ kcCols })} />
@@ -86,7 +86,6 @@ export default function Settings({ arg }: { arg?: string }) {
             ))}
           </div>
         </div>
-        <p className="muted small set-note">Decide this before you write the numbers on your boxes; it only changes how the grid is drawn.</p>
         <label className="set-row switch">
           <span>Overflow spot on top of each column</span>
           <input type="checkbox" checked={f.kcOverflow} onChange={(e) => set({ kcOverflow: e.target.checked })} />
@@ -129,6 +128,7 @@ export default function Settings({ arg }: { arg?: string }) {
       <h3 className="set-group">Tools</h3>
       <section className="card set-tools">
         <a href={href("storage")}>📦 Boxes and racks →</a>
+        <a href={href("stocktake")}>📋 Stocktake →</a>
         <a href={href("producers")}>🏷️ Producer logos →</a>
         <a href={href("diagnostics")}>🩺 Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
       </section>
@@ -184,7 +184,6 @@ function ThemeCard() {
           </button>
         ))}
       </div>
-      <p className="muted small set-note">Automatic follows your phone or computer, so it turns dark when they do. Just for this device.</p>
     </Fold>
   );
 }
@@ -228,7 +227,6 @@ function PrefsCard() {
 
   return (
     <Fold title="Add a purchase starts with" summary={summary} open={open || changed} onToggle={toggle}>
-      <p className="muted small set-note">Saved in your workbook, so every device uses the same.</p>
       <div className="set-row">
         <span>Bottles go to</span>
         <div className="seg set-seg">
@@ -259,7 +257,6 @@ function PrefsCard() {
           ))}
         </div>
       </div>
-      <p className="muted small set-note">When it's been this long since your last stocktake, the Overview says a stocktake is due.</p>
 
       {changed && (
         <div className="actions">
@@ -318,10 +315,9 @@ function FriendsCard() {
   return (
     <Fold title="Friends" summary={friends.length ? `${friends.length} friend${friends.length === 1 ? "" : "s"}` : "None yet"} open={open || editing !== null} onToggle={toggle}>
       {friends.length === 0 ? (
-        <p className="muted small">No friends yet: they're added when you split a Group Buy.</p>
+        <p className="muted small">None yet.</p>
       ) : (
         <>
-          <p className="muted small set-note">Rename someone, or give two names the same name to merge them (e.g. a typo or a nickname).</p>
           <ul className="set-friends">
             {friends.map((f) => (
               <li key={f.key}>
@@ -404,7 +400,6 @@ function TextSizeCard() {
   const [open, toggle] = useFold();
   return (
     <Fold title="Text size" summary={TEXT_SIZES.find((s) => s.key === size)?.label} open={open} onToggle={toggle}>
-      <p className="muted small set-note">Smaller text fits more wines and notes on screen. Just for this device; your phone and computer can differ.</p>
       <div className="text-sizes" role="radiogroup" aria-label="Text size">
         {TEXT_SIZES.map((s) => (
           <button
@@ -493,7 +488,6 @@ function PaintBoxes({ f, cols, onChange }: { f: Layout; cols: string[]; onChange
           ))}
         </div>
       )}
-      <p className="muted small set-note">Pick a colour, then tap boxes; a column letter paints the whole stack. Tap again to clear.</p>
     </div>
   );
 }

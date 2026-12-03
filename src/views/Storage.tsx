@@ -265,7 +265,6 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
           })}
         </div>
       )}
-      {!picked && here.length > 1 && <p className="muted small center-text">Press and hold a wine to pick several to move.</p>}
 
       {picked && (
         <div className="select-bar">
@@ -420,7 +419,7 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
           {results.length === 0 && <p className="muted small">No wine with bottles to move matches.</p>}
         </div>
       ) : (
-        !rows.length && <p className="muted small">Type to find a wine, tap it to add it to the list, and keep going. Bottles at {loc} not in a box yet come first.</p>
+        !rows.length && null
       )}
 
       {rows.length > 0 && (
@@ -463,7 +462,7 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
         <button className="primary" disabled={busy || !rows.length} onClick={() => void putAll()}>
           {busy ? "Saving…" : rows.length ? `Put ${bottles(total)} in ${spot}` : `Put in ${spot}`}
         </button>
-        <button onClick={close}>Cancel</button>
+        <button className="link" onClick={close}>Cancel</button>
       </div>
     </Modal>
   );

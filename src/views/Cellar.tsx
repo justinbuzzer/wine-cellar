@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
 import { LOCATIONS, type Location } from "../locations";
@@ -6,7 +6,7 @@ import { ProducerLogo } from "../logos";
 import { forgetScroll, go, href } from "../router";
 import { useWorkbook } from "../store";
 import { useStocktake } from "../stocktake";
-import { bottles, FilterHeader, restoreListPosition, TypeDot, useLongPress } from "../ui";
+import { bottles, FilterHeader, Modal, restoreListPosition, TypeDot, useLongPress } from "../ui";
 import { sellable } from "./SellForm";
 import { MoveSheet } from "./SpotPicker";
 import { ForSaleSheet } from "./SaleLists";
@@ -167,6 +167,13 @@ export default function Cellar() {
   /** Wines picked to put on a sale list. */
   const [listing, setListing] = useState<string[] | null>(null);
   /** Not-yet-arrived wines picked to mark as arrived together. */
+  /** The floating ＋ on phones: its list is open. */
+  const [fab, setFab] = useState(false);
+  // The back-to-top button moves aside for the floating ＋.
+  useEffect(() => {
+    document.body.classList.add("has-fab");
+    return () => document.body.classList.remove("has-fab");
+  }, []);
   /** Wines on their way (Not yet arrived): the 📦 Arrivals button shows while there are any. */
   const onTheWay = useMemo(() => data.wines.filter((w) => w.wineId && (w.status ?? "").toUpperCase() === "NYA" && w.qty > 0).length, [data.wines]);
   const toggle = (id: string) =>
@@ -219,14 +226,15 @@ export default function Cellar() {
           </>
         }
         actions={
-          <>
+          // On phones these move into the floating ＋ (below).
+          <span className="cellar-acts">
             {onTheWay > 0 && (
-              <button className="primary icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals">📦 {onTheWay}</button>
+              <button className="icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals">📦 {onTheWay}</button>
             )}
-            <button className="primary icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles">🍷</button>
-            <button className="primary icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell">💰</button>
+            <button className="icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles">🍷</button>
+            <button className="icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell">💰</button>
             <button className="primary icon-btn add-btn" onClick={() => go("purchase")} aria-label="Add a purchase" title="Add a purchase">＋ Add</button>
-          </>
+          </span>
         }
       >
           <select value={f.status} onChange={(e) => update({ status: e.target.value as StatusFilter })} aria-label="Status">
@@ -364,6 +372,26 @@ export default function Cellar() {
         </div>
       )}
 
+      {!picked && (
+        <button type="button" className="cellar-fab" onClick={() => setFab(true)} aria-label={onTheWay ? `Add, open, sell or arrivals (${onTheWay} on the way)` : "Add, open or sell"}>
+          ＋{onTheWay > 0 && <span className="cellar-fab-badge">{onTheWay}</span>}
+        </button>
+      )}
+      {fab && (
+        <Modal title="Cellar" onClose={() => setFab(false)}>
+          <div className="choice-list">
+            {onTheWay > 0 && (
+              <button type="button" className="choice" onClick={() => go("arrivals")}>
+                <span>📦 Arrivals</span>
+                <span className="pill-count">{onTheWay} on the way</span>
+              </button>
+            )}
+            <button type="button" className="choice" onClick={() => go("open")}><span>🍷 Open bottles</span></button>
+            <button type="button" className="choice" onClick={() => go("sell")}><span>💰 Sell</span></button>
+            <button type="button" className="choice" onClick={() => go("purchase")}><span>＋ Add a purchase</span></button>
+          </div>
+        </Modal>
+      )}
       {picked && (
         <div className="select-bar">
           <span>
@@ -396,7 +424,6 @@ export default function Cellar() {
           }}
         />
       )}
-      {!picked && list.some(sellable) && <p className="muted small center-text">Press and hold a wine to pick several to open, sell or move.</p>}
     </>
   );
 }

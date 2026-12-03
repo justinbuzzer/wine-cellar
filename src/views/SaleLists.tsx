@@ -365,7 +365,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
           </section>
 
           <section className="card">
-            {lines.length === 0 && <p className="muted">No wines yet. Add some below, or pick them in the Cellar (press and hold) and tap 🏷️ For sale.</p>}
+            {lines.length === 0 && <p className="muted">No wines yet.</p>}
             {lines.map(({ l, w, n, asking, paid }) => (
               <div key={l.key} className="sl-line">
                 <div className="sl-line-top">
@@ -444,7 +444,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
           {list ? (
             <button className="link" disabled={busy} onClick={() => setDraft(base)}>Undo changes</button>
           ) : (
-            <button className="link" disabled={busy} onClick={() => go("forsale")}>Discard</button>
+            <button className="link danger" disabled={busy} onClick={() => go("forsale")}>Discard</button>
           )}
         </div>
       )}

@@ -59,7 +59,7 @@ export default function History({ month }: { month?: string }) {
           )}
         </div>
         {data.history.length === 0 ? (
-          <p className="muted">No bottles recorded yet. Use 🍷 Open a bottle on a wine's page and it appears here.</p>
+          <p className="muted">No bottles opened yet.</p>
         ) : (
           <p className="muted small">
             {shown.length} bottle{shown.length === 1 ? "" : "s"}

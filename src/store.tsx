@@ -197,10 +197,19 @@ type Phase =
 
 /** Whether the data on screen is fresh from OneDrive or the offline copy. */
 type Sync =
-  | { state: "fresh" }
+  | { state: "fresh"; changed?: number; at?: number }
   | { state: "updating"; savedAt: number }
   | { state: "offline"; savedAt: number }
   | { state: "failed"; savedAt: number; message: string };
+
+/** Wines added, gone, or with different bottles, place, status, name or price. */
+function changedWines(before: WorkbookData["wines"] | undefined, after: WorkbookData["wines"]): number {
+  if (!before) return 0;
+  const key = (w: WorkbookData["wines"][number]) => [w.qty, w.kc, w.home, w.status, w.kcSpots, w.homeSpots, w.name, w.vintage, w.price].join("|");
+  const was = new Map(before.map((w) => [w.wineId, key(w)]));
+  const now = new Set(after.map((w) => w.wineId));
+  return after.filter((w) => was.get(w.wineId) !== key(w)).length + before.filter((w) => !now.has(w.wineId)).length;
+}
 
 /** Bump when WorkbookData changes shape, so an old offline copy is ignored. */
 const SNAPSHOT_VERSION = 9;
@@ -221,6 +230,13 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
   const refreshRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => setSyncView(sync, () => void refreshRef.current()), [sync]);
   const cachedAt = useRef<number | null>(null);
+  /** The data on screen, to tell what an update changed. */
+  const shownRef = useRef<WorkbookData | null>(null);
+  if (phase.kind === "loaded") shownRef.current = phase.data;
+  // Numbers dim while the copy on screen is being updated.
+  useEffect(() => {
+    document.body.classList.toggle("updating", sync.state === "updating");
+  }, [sync.state]);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const key = snapshotKey();
 
@@ -255,15 +271,17 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     }
   }, [open, search]);
 
-  /** Re-reads the workbook while the offline copy stays on screen. */
+  /** Re-reads the workbook while the offline copy stays on screen (dimmed), then says if wines changed. */
   const refresh = useCallback(async () => {
     const savedAt = cachedAt.current ?? Date.now();
     setSync({ state: "updating", savedAt });
     try {
       const file = await findWorkbook();
       if (!file) return void search();
-      setPhase({ kind: "loaded", data: await loadWorkbook(file) });
-      setSync({ state: "fresh" });
+      const before = shownRef.current?.wines;
+      const fresh = await loadWorkbook(file);
+      setPhase({ kind: "loaded", data: fresh });
+      setSync({ state: "fresh", changed: changedWines(before, fresh.wines), at: Date.now() });
       setSyncedAt(Date.now());
     } catch (e) {
       // "Offline" only when the device itself says so; otherwise show what failed.

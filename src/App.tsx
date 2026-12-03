@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { AccountInfo } from "@azure/msal-browser";
 import { isAllowed, signIn, signOut } from "./auth";
 import { config } from "./config";
 import { href, useRoute } from "./router";
 import { useWorkbook, WorkbookGate } from "./store";
-import { BackToTop, ToastProvider } from "./ui";
+import { BackToTop, ToastProvider, useToast } from "./ui";
 import Cellar from "./views/Cellar";
 import Diagnostics from "./views/Diagnostics";
 import WineDetail from "./views/WineDetail";
@@ -132,7 +132,15 @@ function SyncDot() {
   const { view, active } = useSyncStatus();
   const k = view.state === "offline" ? "offline" : view.state === "failed" ? "failed" : view.state === "updating" || active > 0 ? "busy" : "ok";
   const at = view.savedAt ? new Date(view.savedAt).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
-  const label = { ok: "Saved", busy: "Syncing…", offline: "Offline", failed: "Not updated" }[k];
+  const label = { ok: "Saved", busy: view.state === "updating" ? "Updating…" : "Saving…", offline: "Offline", failed: "Not updated" }[k];
+  // Once the copy on screen is updated: say so if wines changed since last time.
+  const toast = useToast();
+  const told = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (view.state !== "fresh" || !view.changed || !view.at || told.current === view.at) return;
+    told.current = view.at;
+    toast({ text: `Updated · ${view.changed} wine${view.changed === 1 ? "" : "s"} changed since last time` });
+  }, [view, toast]);
   const title = {
     ok: "Up to date with OneDrive",
     busy: "Reading or saving your workbook…",

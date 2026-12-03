@@ -230,6 +230,19 @@ button.icon-btn { height: 2.25rem; min-width: 2.25rem; padding: 0 0.25rem; font-
 .bmap-loose .bmap-c.lit, .bmap-racks .bmap-c.lit { font-weight: 700; font-size: 0.72rem; }
 .bmap-num { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--gold); color: #fff; font-size: 0.75rem; font-weight: 700; margin-right: 6px; }
 .pl-box .paint-dot { margin-right: 6px; }
+/* While the copy on screen is being updated: numbers dim. */
+.wc-qty, .stat-value, .fhead-sum, .bar-value, .where-row b, .spot-cell small { transition: opacity 0.3s; }
+body.updating .wc-qty, body.updating .stat-value, body.updating .fhead-sum, body.updating .bar-value,
+body.updating .where-row b, body.updating .spot-cell small { opacity: 0.4; }
+/* Overview: To do */
+.card.todo { padding: 10px 14px; }
+.card.todo h2 { margin: 0 0 4px; font-size: 1rem; }
+.todo-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
+.card.todo h2 + .todo-row { border-top: none; }
+.todo-icon { flex: none; width: 1.4em; text-align: center; }
+.todo-text { flex: 1; min-width: 0; }
+.todo-go { flex: none; color: var(--accent); font-size: 0.88rem; white-space: nowrap; }
+.todo-row.due .todo-text { color: var(--gold); font-weight: 600; }
 /* Open bottles */
 .ob-line { padding: 8px 12px; }
 .ob-head { border-top: none; padding-top: 2px; }
@@ -256,6 +269,28 @@ button.icon-btn { height: 2.25rem; min-width: 2.25rem; padding: 0 0.25rem; font-
 .adj-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 .adj-why { margin: 10px 0 4px; }
 button.icon-btn.add-btn { letter-spacing: 0; padding: 0 0.6rem; font-size: 0.95rem; }
+/* Text links: one size; destructive ones red. */
+button.link.small { padding: 4px; }
+button.link.danger { color: var(--warn); }
+/* Cellar: the header buttons on computers; one floating ＋ on phones. */
+.cellar-acts { display: contents; }
+.cellar-fab { display: none; }
+.pill-count { font-size: 0.8rem; padding: 2px 10px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+@media (max-width: 720px) {
+  .cellar-acts { display: none; }
+  .cellar-fab {
+    display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(var(--dock-space) + 14px); z-index: 45;
+    width: 54px; height: 54px; border-radius: 50%; padding: 0; border: none;
+    background: var(--accent); color: var(--accent-ink); font-size: 1.7rem; font-weight: 600; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  .cellar-fab-badge {
+    position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+    background: var(--text); color: var(--bg); font-size: 0.72rem; font-weight: 700; display: grid; place-items: center;
+  }
+  body.has-toast .cellar-fab { bottom: calc(var(--dock-space) + 80px); }
+  body.has-fab .to-top { right: auto; left: 16px; }
+  body.has-fab .app { padding-bottom: calc(var(--dock-space) + 90px); }
+}
 .fhead-panel { margin-top: 8px; }
 .fhead-panel .filters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .fhead-panel .filters select, .fhead-panel .filters input { padding: 6px 8px; font-size: 0.85rem; }

@@ -10,6 +10,9 @@ import { showInNotes } from "./Notes";
 import { go, href } from "../router";
 import { useWorkbook } from "../store";
 import { readPastStocktakes, useStocktake } from "../stocktake";
+import { isNya } from "../stocktakemodel";
+import { localToday, reservations, tastingDay, tastingTitle } from "../reservemodel";
+import { columnLetters, drawnRows, hasGrid } from "../spots";
 import { monthsBetween } from "../prefs";
 
 import { FoldCard, TypeDot } from "../ui";
@@ -26,33 +29,31 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 const monthDetail = (verb: string) => (b: MonthBar | { key: string; value: number; money?: number }) =>
   `${monthName(b.key)} · ${b.value ? `${plural(b.value, "bottle")} ${verb}${b.money ? ` · ${money(Math.round(b.money))}` : ""}` : `nothing ${verb}`}`;
 
-/** Link to the Producers page with how many producers have a logo so far. */
-function LogoProgress() {
-  const { data } = useWorkbook();
-  const logos = useLogos();
-  const groups = useMemo(() => producerGroups(data.wines), [data.wines]);
-  const done = groups.filter((g) => logos.get(g.name)).length;
-  // Only worth showing while some producers still need one (and once the logo
-  // folder has been read, so it doesn't flash up while loading).
-  if (logos.status === "loading" || done >= groups.length) return null;
-  return (
-    <a className="card prompt-card" href={href("producers")}>
-      <strong>Producer logos</strong>
-      <span className="muted">
-        {done} of {groups.length} producers have one →
-      </span>
-    </a>
-  );
-}
-
 /** Date of your last stocktake ("YYYY-MM-DD"; null: none yet). Read once per visit. */
 let lastStocktake: string | null | undefined;
 
-/** Link to the stocktake: progress while one is under way, and a reminder when one is due (Settings). */
-function StocktakeLink() {
+const dayMs = 86_400_000;
+const daysUntil = (iso: string, today: string) => Math.round((Date.parse(`${iso}T00:00:00`) - Date.parse(`${today}T00:00:00`)) / dayMs);
+
+interface Todo {
+  icon: string;
+  text: string;
+  go: string;
+  to: string;
+  /** Needs doing soon (shown in gold). */
+  due?: boolean;
+}
+
+/**
+ * What needs you, in one card: wines on their way, a tasting coming up (its pull list),
+ * draft notes, a stocktake due or under way, boxes without a colour, producers without a
+ * logo. Each line shows only when it applies; the card hides when there's nothing to do.
+ */
+function ToDo() {
   const { data } = useWorkbook();
   const st = useStocktake();
-  const counted = st ? Object.keys(st.counts).length : 0;
+  const logos = useLogos();
+  const groups = useMemo(() => producerGroups(data.wines), [data.wines]);
   const [last, setLast] = useState(lastStocktake);
   useEffect(() => {
     if (last !== undefined) return;
@@ -60,21 +61,57 @@ function StocktakeLink() {
       .then((past) => setLast((lastStocktake = past.find((p) => p.date)?.date ?? null)))
       .catch(() => {});
   }, [last, data.file.id]);
+
+  const today = localToday();
+  const items: Todo[] = [];
+  const onTheWay = data.wines.filter((w) => w.wineId && isNya(w) && w.qty > 0).length;
+  if (onTheWay) items.push({ icon: "📦", text: `${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`, go: "Arrivals", to: "arrivals" });
+
+  // The next tasting within two weeks that still has bottles to fetch.
+  const next = reservations(data.reserved)
+    .filter((t) => !t.past && t.date && t.date >= today && t.held > 0 && daysUntil(t.date, today) <= 14)
+    .sort((x, y) => (x.date ?? "").localeCompare(y.date ?? ""))[0];
+  if (next) {
+    items.push({
+      icon: "🍷",
+      text: `${tastingTitle(next)}, ${tastingDay(next.date, today)} · ${next.held} bottle${next.held === 1 ? "" : "s"} to pull`,
+      go: "Pull list",
+      to: `reserved/${encodeURIComponent(next.id)}/pull`,
+      due: daysUntil(next.date!, today) <= 2,
+    });
+  }
+
+  const drafts = data.drafts.length;
+  if (drafts) items.push({ icon: "✍", text: `${drafts} draft note${drafts === 1 ? "" : "s"} to finish`, go: "Drafts", to: "notes" });
+
   const every = data.prefs?.stocktakeMonths ?? 0;
   const since = last ? monthsBetween(last, todayIso()) : null;
-  const due = !st && every > 0 && since !== null && since >= every;
-  const lastText = last ? new Date(`${last}T00:00:00`).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" }) : null;
+  if (st) {
+    const counted = Object.keys(st.counts).length;
+    items.push({ icon: "📋", text: `Stocktake under way · ${counted} wine${counted === 1 ? "" : "s"} counted`, go: "Carry on", to: "stocktake" });
+  } else if (every > 0 && since !== null && since >= every) {
+    items.push({ icon: "📋", text: `Stocktake due (last one ${since} month${since === 1 ? "" : "s"} ago)`, go: "Start", to: "stocktake", due: true });
+  }
+
+  const l = data.layout;
+  const uncoloured = hasGrid(l) ? columnLetters(l.kcCols).flatMap((c) => drawnRows(l).map((r) => `${c}${r}`)).filter((x) => !l.colours?.[x]).length : 0;
+  if (uncoloured) items.push({ icon: "🎨", text: `${uncoloured} box${uncoloured === 1 ? "" : "es"} without a colour`, go: "Edit layout", to: "settings/layout" });
+
+  const noLogo = logos.status === "loading" ? 0 : groups.filter((g) => !logos.get(g.name)).length;
+  if (noLogo) items.push({ icon: "🏷️", text: `${noLogo} producer${noLogo === 1 ? "" : "s"} without a logo`, go: "Logos", to: "producers" });
+
+  if (!items.length) return null;
   return (
-    <a className={`card prompt-card${due ? " due" : ""}`} href={href("stocktake")}>
-      <strong>{due ? "Stocktake due" : "Stocktake"}</strong>
-      <span className="muted">
-        {st
-          ? `In progress: ${counted} wine${counted === 1 ? "" : "s"} counted →`
-          : due
-            ? `Last one ${since} month${since === 1 ? "" : "s"} ago (${lastText}) →`
-            : `Check your bottles against your list${lastText ? ` · last ${lastText}` : ""} →`}
-      </span>
-    </a>
+    <section className="card todo">
+      <h2>To do</h2>
+      {items.map((i) => (
+        <a key={i.to} className={`todo-row${i.due ? " due" : ""}`} href={href(i.to)}>
+          <span className="todo-icon" aria-hidden="true">{i.icon}</span>
+          <span className="todo-text">{i.text}</span>
+          <span className="todo-go">{i.go} →</span>
+        </a>
+      ))}
+    </section>
   );
 }
 
@@ -108,8 +145,7 @@ export default function Overview() {
         />
       </div>
 
-      <LogoProgress />
-      <StocktakeLink />
+      <ToDo />
 
 
       <div className="ov-grid">
@@ -153,7 +189,7 @@ export default function Overview() {
             </div>
             {data.history.length === 0 ? (
               <p className="muted">
-                Nothing yet. When you use 🍷 Open a bottle on a wine's page, it's recorded here.
+                Nothing opened yet.
               </p>
             ) : (
               <>
@@ -310,7 +346,7 @@ function PurchasedCard({ today }: { today: string }) {
   return (
     <FoldCard title="Purchased" className="ov-half" summary={`${plural(t.bottles, "bottle")} in ${year}${t.spend > 0 ? ` · ${money(t.spend)}` : ""}`}>
       {data.purchases.length === 0 ? (
-        <p className="muted">Nothing yet. Bottles you add with ＋ Add are recorded here.</p>
+        <p className="muted">Nothing bought yet.</p>
       ) : (
         <>
           <Columns bars={months} compact detail={(b) => monthDetail("bought")(b as MonthBar)} />
@@ -338,7 +374,7 @@ function SalesCard({ today }: { today: string }) {
         <a href={href("sales")}>Details →</a>
       </div>
       {data.sales.length === 0 ? (
-        <p className="muted">Nothing sold yet. When you use 💰 Sell on a wine's page, it's recorded here.</p>
+        <p className="muted">Nothing sold yet.</p>
       ) : (
         <>
           <Columns

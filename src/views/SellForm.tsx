@@ -315,7 +315,7 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
       <a className="back" href={href(fromWine ? `wine/${fromWine}` : "cellar")}>{fromWine ? "← Back to the wine" : "← Cellar"}</a>
       {restored && !finished && (
         <div className="notice">
-          Restored your unsaved sale. <button className="link" onClick={discard}>Discard it</button>
+          Restored your unsaved sale. <button className="link danger" onClick={discard}>Discard it</button>
         </div>
       )}
 

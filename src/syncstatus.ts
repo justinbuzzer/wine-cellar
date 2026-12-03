@@ -9,6 +9,9 @@ export interface SyncView {
   /** When the copy on screen was saved on this device (offline / failed). */
   savedAt?: number;
   message?: string;
+  /** Fresh after updating the copy on screen: how many wines changed, and when (to say so once). */
+  changed?: number;
+  at?: number;
 }
 
 let view: SyncView = { state: "fresh" };

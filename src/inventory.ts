@@ -208,6 +208,21 @@ export function markArrived(itemId: string, wineId: string, where: Location, spo
   });
 }
 
+/** Undo of markArrived: the wine is back to how it was (on its way, its bottles and boxes as before). */
+export function undoArrived(itemId: string, before: Wine): Promise<Wine> {
+  return withSession(itemId, async (wb) => {
+    const at = locateById(await wb.readTable(TABLE), "WineID", before.wineId!, "Wine");
+    const cells: Record<string, Cell> = { Status: before.status ?? "" };
+    if (at.headers.includes(COL_KC)) cells[COL_KC] = before.kc ?? 0;
+    if (at.headers.includes(COL_HOME)) cells[COL_HOME] = before.home ?? 0;
+    for (const loc of ["K Cellars", "Home"] as Location[]) {
+      if (at.headers.includes(SPOT_COLUMN[loc])) cells[SPOT_COLUMN[loc]] = (loc === "Home" ? before.homeSpots : before.kcSpots) ?? "";
+    }
+    await setCells(wb, at, cells);
+    return result(at);
+  });
+}
+
 /** Edit descriptive fields. Only cells whose value actually changed are written. */
 export function updateWine(itemId: string, wineId: string, changes: Record<string, Cell>): Promise<Wine> {
   return withSession(itemId, async (wb) => {

@@ -293,7 +293,6 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
                 </button>
               </div>
             ))}
-          {!selecting && !revealing && <p className="muted small drafts-hint">Press and hold a draft to select drafts to delete.</p>}
         </div>
       )}
     </section>

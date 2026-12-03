@@ -282,7 +282,7 @@ export default function LabelFill({
             {!busy && <button type="button" className="link" onClick={reset}>Cancel</button>}
           </div>
           {compact && children}
-          <p className="muted small">The photos are sent once to read the labels, then thrown away. Nothing is saved.</p>
+          <p className="muted small">Not saved.</p>
         </>
       )}
       {error && <p className="warn">{error}</p>}

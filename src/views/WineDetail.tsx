@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Tasting, type Wine } from "../data";
-import { adjustBottles, markArrived } from "../inventory";
-import { arriveGroupBuyWines } from "../groupbuys";
+import { adjustBottles, markArrived, undoArrived } from "../inventory";
+import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../groupbuys";
 import { openBottle, undoOpen } from "../history";
 import { newestOpenings, noteFor } from "../historymodel";
 import { todayIso } from "../notesmodel";
 import { LOCATIONS, type Location } from "../locations";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
-import { bottles, Modal, Stepper, TypeDot, useToast } from "../ui";
+import { bottles, FoldCard, Modal, Stepper, TypeDot, useToast } from "../ui";
 import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { producerKey } from "../producers";
@@ -356,10 +356,20 @@ export default function WineDetail({ id }: { id: string }) {
         </div>
       </section>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Details</h2>
-          <button onClick={() => go(`edit/${id}`)}>Edit</button>
+      {/* Folded to one line, like Settings, so the notes come up sooner. */}
+      <FoldCard
+        title="Details"
+        summary={[
+          wine.varietal?.split(",")[0]?.trim(),
+          wine.alcohol !== null ? `${wine.alcohol}%` : null,
+          wine.price !== null ? formatPrice(wine.price, config.currency) : null,
+          wine.source,
+          wine.yearPurchased,
+        ].filter(Boolean).join(" · ") || "Producer, wine, place, grape…"}
+      >
+        <div className="set-fold-extra">
+          <span />
+          <button className="link" onClick={() => go(`edit/${id}`)}>Edit</button>
         </div>
         <dl className="facts">
           <Fact label="Producer" value={wine.producer} />
@@ -377,7 +387,7 @@ export default function WineDetail({ id }: { id: string }) {
           <Fact label="Remarks" value={wine.remarks} />
           <Fact label="Wine ID" value={wine.wineId} />
         </dl>
-      </section>
+      </FoldCard>
 
       {opened.length > 0 && (
         <section className="card">
@@ -437,7 +447,7 @@ export default function WineDetail({ id }: { id: string }) {
         ))}
         {likely.length > 0 && (
           <>
-            <p className="muted small">Probably the same wine (same name and vintage, not linked):</p>
+            <p className="muted small">Probably this wine:</p>
             {likely.map((t) => (
               <TastingRow key={t.tastingId} t={t} />
             ))}
@@ -545,14 +555,28 @@ export default function WineDetail({ id }: { id: string }) {
           wine={wine}
           busy={busy}
           onClose={() => setDialog(null)}
-          onSave={(l, chosen) =>
-            void act(async () => {
-              const w = await markArrived(itemId, id, l, await resolveSpot(chosen));
-              // Its Group Buy line (if you bought it in one) has arrived too.
-              await arriveGroupBuyWines(itemId, [id]).then((rows) => rows && putGroupBuys(rows), () => {});
-              return w;
-            }, `Marked as arrived at ${l}.`)
-          }
+          onSave={(l, chosen) => {
+            const before = { ...wine };
+            const gbBefore = data.groupBuys;
+            let ticked: string[] = [];
+            void act(
+              async () => {
+                const w = await markArrived(itemId, id, l, await resolveSpot(chosen));
+                // Its Group Buy line (if you bought it in one) has arrived too.
+                await arriveGroupBuyWines(itemId, [id]).then((rows) => {
+                  if (!rows) return;
+                  putGroupBuys(rows);
+                  ticked = newlyArrived(gbBefore, rows);
+                }, () => {});
+                return w;
+              },
+              `Marked as arrived at ${l}.`,
+              async () => {
+                if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(itemId, ticked));
+                return undoArrived(itemId, before);
+              },
+            );
+          }}
         />
       )}
     </>

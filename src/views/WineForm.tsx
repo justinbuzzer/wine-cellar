@@ -345,7 +345,6 @@ export default function WineForm({ id }: { id?: string }) {
             {Number(f.home) > 0 && <SpotSelect loc="Home" value={spots.home} onChange={(home) => setSpots({ ...spots, home })} />}
           </div>
         )}
-        {!adding && <p className="muted small">Bottle counts are changed from the wine's page (Open, Add, Move).</p>}
 
         {same.length > 0 && (
           <div className="notice dupe-notice">

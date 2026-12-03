@@ -94,3 +94,18 @@ export function arriveGroupBuyWines(itemId: string, wineIds: string[]): Promise<
     return allRows(wb);
   });
 }
+
+/** Undo of arriveGroupBuyWines: these rows are back to not arrived. */
+export function unarriveGroupBuyRows(itemId: string, rowIds: string[]): Promise<GbRow[]> {
+  return withSession(itemId, async (wb) => {
+    const snap = await readGroupBuys(wb);
+    if (snap) {
+      for (const id of rowIds) await setCells(wb, locateById(snap, "RowID", id, "Group Buy row"), { Arrived: "", "Arrived Date": "" });
+    }
+    return allRows(wb);
+  });
+}
+
+/** Rows that arriveGroupBuyWines ticked: arrived now, not before. */
+export const newlyArrived = (before: GbRow[], after: GbRow[]): string[] =>
+  after.filter((r) => r.arrived && !before.find((x) => x.rowId === r.rowId)?.arrived).map((r) => r.rowId);

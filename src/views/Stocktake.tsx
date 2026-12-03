@@ -151,12 +151,7 @@ function Home() {
       {!st ? (
         <section className="card">
           <h2>Stocktake</h2>
-          <p>Check the bottles on your shelves against your list, one location at a time.</p>
-          <ul className="st-howto">
-            <li>Tap <b>✓</b> when a wine's count is right, or <b>−</b> / <b>+</b> to the real number.</li>
-            <li>Every tap is saved, so you can stop and carry on another day, even on another device.</li>
-            <li>Then review only the differences, say why for each, and apply. Nothing in your workbook changes until then, and it can be undone.</li>
-          </ul>
+          <p className="muted small">Nothing changes in your workbook until you apply it.</p>
           <button className="primary" onClick={() => startStocktake(file, newStocktake())}>Start a stocktake</button>
         </section>
       ) : (
@@ -242,7 +237,7 @@ function InProgress({ st, onDiscard }: { st: St; onDiscard: () => void }) {
         <button className="primary" onClick={() => go("stocktake/review")}>
           {st.plan ? "Finish applying" : `Review ${diffs.length + arrivals.length} difference${diffs.length + arrivals.length === 1 ? "" : "s"}`}
         </button>
-        <button className="link" onClick={onDiscard}>Discard stocktake</button>
+        <button className="link danger" onClick={onDiscard}>Discard stocktake</button>
       </div>
       {toExplain > 0 && !st.plan && <p className="muted small">{toExplain} need a reason before you can apply.</p>}
       <SyncLine />
@@ -380,7 +375,7 @@ function Count({ loc }: { loc: Location }) {
       {finding && (
         <section className="card st-find">
           <input className="search" type="search" placeholder="Producer, wine or vintage…" value={fq} onChange={(e) => setFq(e.target.value)} autoFocus />
-          <p className="muted small">Searches all your wines, including finished ones and ones listed at {loc === "Home" ? "K Cellars" : "Home"}.</p>
+          <p className="muted small">All your wines, finished ones too.</p>
           {findResults.map((w) => (
             <button
               key={w.wineId}
@@ -400,7 +395,7 @@ function Count({ loc }: { loc: Location }) {
               <span className="st-add">+ Add</span>
             </button>
           ))}
-          {fwords.length > 0 && findResults.length === 0 && <p className="muted small">No match. Use “Add a wine” for a wine that isn't in your list.</p>}
+          {fwords.length > 0 && findResults.length === 0 && <p className="muted small">No match.</p>}
         </section>
       )}
 
@@ -426,7 +421,7 @@ function Count({ loc }: { loc: Location }) {
       {onOrder.filter(keep).length > 0 && (
         <details className="st-group st-order">
           <summary>On order, not yet arrived ({onOrder.length})</summary>
-          <p className="muted small">Tick any that are actually here; they'll be marked as arrived.</p>
+          <p className="muted small">Ticked ones are marked arrived.</p>
           {onOrder.filter(keep).sort(compare("producer")).map((w) => (
             <CountRow key={w.wineId} w={w} loc={loc} entry={counts[keyOf(loc, w.wineId!)]} file={file} locked={locked} />
           ))}
@@ -776,10 +771,10 @@ function Confirm({ plan, onCancel, onApply }: { plan: Plan; onCancel: () => void
           </ul>
         </>
       )}
-      <p className="muted small">Each change is recorded on a “Stocktake” sheet, and the whole stocktake can be undone later.</p>
+      <p className="muted small">Can be undone later.</p>
       <div className="actions">
         <button className="primary" onClick={onApply}>Apply</button>
-        <button onClick={onCancel}>Back</button>
+        <button className="link" onClick={onCancel}>Back</button>
       </div>
     </section>
   );
