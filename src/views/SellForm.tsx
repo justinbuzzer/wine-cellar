@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
@@ -323,7 +324,7 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
 
       {!finished && labelReaderOn() && (
         <div className="actions label-buttons">
-          <button type="button" className="primary label-button" aria-expanded={photo} onClick={() => setPhoto((v) => !v)}>{photo ? "Close" : "📷 Bottles"}</button>
+          <button type="button" className="primary label-button" aria-expanded={photo} onClick={() => setPhoto((v) => !v)}>{photo ? "Close" : <><Icon name="camera" /> Bottles</>}</button>
         </div>
       )}
       {!finished && photo && (
@@ -402,7 +403,7 @@ export default function SellForm({ preselect, fromWine }: { preselect?: string; 
             </div>
           ) : (
             <button className="primary" disabled={busy || pending.length === 0} onClick={() => void sellAll()}>
-              {busy ? "Saving…" : `💰 Sell ${bottles(pending.reduce((s, l) => s + l.bottles, 0))}${priced.length === lines.length ? ` for ${money(totalValue)}` : ""}`}
+              {busy ? "Saving…" : <><Icon name="coin" /> Sell {bottles(pending.reduce((s, l) => s + l.bottles, 0))}{priced.length === lines.length ? ` for ${money(totalValue)}` : ""}</>}
             </button>
           )}
         </div>
@@ -441,14 +442,14 @@ function SellLine({
             line.wineId
           )}
         </h3>
-        {line.seen !== undefined && line.state !== "saved" && <span className="ar-seen">📷 {line.seen}</span>}
+        {line.seen !== undefined && line.state !== "saved" && <span className="ar-seen"><Icon name="camera" /> {line.seen}</span>}
         {!locked && <button type="button" className="link" aria-label="Remove this wine" onClick={onRemove}>✕</button>}
       </div>
       {line.message && <p className={line.state === "error" ? "warn" : "ok"}>{line.message}</p>}
       {problem && <p className="warn">{problem}</p>}
       {line.state !== "saved" && wine && held && line.bottles > Math.max(0, wine.qty - held.total) && (
         <p className="rs-warn">
-          🔒 {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "1 bottle" : `${line.bottles - Math.max(0, wine.qty - held.total)} bottles`} reserved for {heldText(held)}. Selling takes {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "it" : "them"} off.
+          <Icon name="lock" /> {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "1 bottle" : `${line.bottles - Math.max(0, wine.qty - held.total)} bottles`} reserved for {heldText(held)}. Selling takes {line.bottles - Math.max(0, wine.qty - held.total) === 1 ? "it" : "them"} off.
         </p>
       )}
       {line.state !== "saved" && (

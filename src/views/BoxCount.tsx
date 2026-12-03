@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { allSpots, boxKey, boxProgress, doneSpots } from "../boxcount";
 import { shortName, type Wine } from "../data";
@@ -221,7 +222,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
       <div className="st-tools">
         <button disabled={locked} onClick={() => { setFinding((v) => !v); setPhoto(false); }} aria-expanded={finding}>{finding ? "Close" : "+ Found a bottle"}</button>
         {labelReaderOn() && (
-          <button disabled={locked} onClick={() => { setPhoto((v) => !v); setFinding(false); }} aria-expanded={photo}>{photo ? "Close" : "📷 Line-up photo"}</button>
+          <button disabled={locked} onClick={() => { setPhoto((v) => !v); setFinding(false); }} aria-expanded={photo}>{photo ? "Close" : <><Icon name="camera" /> Line-up photo</>}</button>
         )}
       </div>
       {photo && (

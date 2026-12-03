@@ -2,6 +2,7 @@
 // notes or blind drafts started for the whole line-up, and a past tasting's
 // results.
 
+import { Icon } from "../icons";
 import { useEffect, useState } from "react";
 import { type Cell, type Wine } from "../data";
 import { addDrafts, deleteDrafts, updateDraft } from "../drafts";
@@ -71,11 +72,11 @@ export function ScoreBox({ t, res, wine }: { t: Reservation; res: LineResult; wi
 /** Opens the wine's note, its draft, or a new note dated when it was drunk. */
 export function NoteButton({ t, res }: { t: Reservation; res: LineResult }) {
   const { data } = useWorkbook();
-  if (res.note?.tastingId) return <button type="button" className="small" onClick={() => go(`note/${res.note!.tastingId}`)}>📝 Note</button>;
-  if (res.draft) return <button type="button" className="small" onClick={() => go(`note/draft/${res.draft!.draftId}`)}>✍ Draft</button>;
+  if (res.note?.tastingId) return <button type="button" className="small" onClick={() => go(`note/${res.note!.tastingId}`)}><Icon name="note" /> Note</button>;
+  if (res.draft) return <button type="button" className="small" onClick={() => go(`note/draft/${res.draft!.draftId}`)}><Icon name="pen" /> Draft</button>;
   return (
     <button type="button" className="small" onClick={() => go(`note/new/wine/${encodeURIComponent(res.row.wineId)}/${noteDate(res.row, data.history, t.date)}`)}>
-      ✍ Note
+      <Icon name="pen" /> Note
     </button>
   );
 }
@@ -132,12 +133,12 @@ export function NotesActions({ t, results, wineById }: { t: Reservation; results
   return (
     <div className="rs-actions">
       {needNotes.length > 0 && (
-        <button type="button" disabled={busy} onClick={() => void startNotes()}>✍ Start {needNotes.length === 1 ? "a note" : `${needNotes.length} notes`}</button>
+        <button type="button" disabled={busy} onClick={() => void startNotes()}><Icon name="pen" /> Start {needNotes.length === 1 ? "a note" : `${needNotes.length} notes`}</button>
       )}
       {waiting.length > 0 ? (
-        <button type="button" disabled={busy} onClick={() => go(`reserved/${encodeURIComponent(t.id)}/reveal`)}>🕶️ Reveal {waiting.length} blind</button>
+        <button type="button" disabled={busy} onClick={() => go(`reserved/${encodeURIComponent(t.id)}/reveal`)}><Icon name="blind" /> Reveal {waiting.length} blind</button>
       ) : (
-        !t.past && <button type="button" disabled={busy} onClick={tasteBlind}>🕶️ Taste blind</button>
+        !t.past && <button type="button" disabled={busy} onClick={tasteBlind}><Icon name="blind" /> Taste blind</button>
       )}
     </div>
   );
@@ -168,11 +169,11 @@ export function PastSummary({
       {t.held > 0 && (
         <div className="rs-left">
           <span>
-            <span className="ws-tag ws-held">🔒 {bottles(t.held)} still reserved</span>{" "}
+            <span className="ws-tag ws-held"><Icon name="lock" /> {bottles(t.held)} still reserved</span>{" "}
             <span className="muted small">{left.map((r) => [r.producer, r.vintage].filter(Boolean).join(" ")).join(", ")}</span>
           </span>
           <div className="rs-actions">
-            <button type="button" className="small" disabled={busy} onClick={onOpen}>🍷 Open</button>
+            <button type="button" className="small" disabled={busy} onClick={onOpen}><Icon name="glass" /> Open</button>
             <button type="button" className="small" disabled={busy} onClick={onFree}>Free {t.held === 1 ? "it" : "them"}</button>
             <button type="button" className="small" disabled={busy} onClick={onMoveDate}>Move date</button>
           </div>

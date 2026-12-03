@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useRef, useState, type ReactNode } from "react";
 import { shortName, type Tasting, type Wine } from "../data";
 import {
@@ -226,8 +227,8 @@ export default function LabelFill({
 
   const iconButtons = (
     <>
-      <button type="button" className="label-icon" aria-label="Take a photo of the label" title="Take a photo of the label" onClick={() => camera.current?.click()}>📷</button>
-      <button type="button" className="label-icon" aria-label="Choose label photos" title="Choose label photos" onClick={() => input.current?.click()}>🖼️</button>
+      <button type="button" className="label-icon" aria-label="Take a photo of the label" title="Take a photo of the label" onClick={() => camera.current?.click()}><Icon name="camera" /></button>
+      <button type="button" className="label-icon" aria-label="Choose label photos" title="Choose label photos" onClick={() => input.current?.click()}><Icon name="image" /></button>
     </>
   );
 
@@ -239,8 +240,8 @@ export default function LabelFill({
         <div className="label-compact">
           <div className="actions">
             {!onBottles && <span className="muted small">Label to hand?</span>}
-            <button type="button" className={onBottles ? "primary" : undefined} onClick={() => camera.current?.click()}>📷 Take photo</button>
-            <button type="button" onClick={() => input.current?.click()}>🖼️ Choose photos</button>
+            <button type="button" className={onBottles ? "primary" : undefined} onClick={() => camera.current?.click()}><Icon name="camera" /> Take photo</button>
+            <button type="button" onClick={() => input.current?.click()}><Icon name="image" /> Choose photos</button>
           </div>
           {children}
         </div>
@@ -248,10 +249,10 @@ export default function LabelFill({
         <>
           <div className="actions label-buttons">
             <button type="button" className="primary label-button" onClick={() => camera.current?.click()}>
-              📷 Take photo
+              <Icon name="camera" /> Take photo
             </button>
             <button type="button" className="label-button" onClick={() => input.current?.click()}>
-              🖼️ Choose photos
+              <Icon name="image" /> Choose photos
             </button>
           </div>
         </>

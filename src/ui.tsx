@@ -507,3 +507,39 @@ export function FoldCard(props: { title: string; summary?: ReactNode; className?
   const [open, toggle] = useFold();
   return <Fold {...props} open={open} onToggle={toggle} />;
 }
+
+// ---- Wine colours, score badges, little moments ---------------------------------
+
+const TYPE_HEX: Record<string, string> = {
+  red: "#8b1e3f", white: "#e4cf7a", sparkling: "#4f9a5a", rose: "#f19bb0", orange: "#e8913a", sweet: "#c98b1c", fortified: "#6b3a1e",
+};
+export const typeKey = (type: string | null | undefined) => (type ?? "").toLowerCase().replace(/[^a-z]/g, "");
+/** A wine type's colour (the same as its dot), or null for none. */
+export const typeColour = (type: string | null | undefined): string | null => TYPE_HEX[typeKey(type)] ?? null;
+/** Pale wine colours (white, rosé) take dark text. */
+export const lightType = (type: string | null | undefined) => typeKey(type) === "white" || typeKey(type) === "rose";
+
+/** A score as a round badge: gold from 95. */
+export function ScoreBadge({ score, size = "md", label }: { score: number | null; size?: "sm" | "md" | "lg"; label?: string }) {
+  return (
+    <span className={`score-badge ${size}${score === null ? " none" : score >= 95 ? " top" : ""}`} aria-label={label}>
+      {score ?? "–"}
+    </span>
+  );
+}
+
+const reduceMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A moment after a save: a glass that fills (bottles opened) or a tick that pops (wines arrived). Off with reduced motion. */
+export function celebrate(kind: "pour" | "arrive"): void {
+  if (reduceMotion()) return;
+  const el = document.createElement("div");
+  el.className = `delight delight-${kind}`;
+  el.setAttribute("aria-hidden", "true");
+  el.innerHTML =
+    kind === "pour"
+      ? '<i></i><svg viewBox="0 0 46 64"><path d="M8 4h30l-2 18a13 13 0 0 1-26 0z"/><path d="M23 35v22M13 60h20"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+  document.body.appendChild(el);
+  window.setTimeout(() => el.remove(), 1600);
+}

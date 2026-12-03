@@ -2,6 +2,7 @@
 // details (no price, source, year purchased or WineID) and its tasting notes.
 // Read-only — editing, opening and selling stay on the Cellar's wine page.
 
+import { Icon } from "../icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shortName, type Tasting, type Wine } from "../data";
 import { ProducerLogo } from "../logos";
@@ -71,7 +72,7 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
       >
         <div className="sheet-grip" aria-hidden />
         <div className="sheet-head">
-          <ProducerLogo producer={wine.producer} size="large" />
+          <ProducerLogo producer={wine.producer} size="large" type={wine.type} />
           <div className="sheet-title">
             <div className="wc-producer">{wine.producer}</div>
             <h2 className="detail-title">
@@ -85,11 +86,11 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
           {wine.type && <span className="ws-tag">{wine.type}</span>}
           {/* Where the bottles are, with their counts. Tapping one opens that box, except in full screen (it would leave it). */}
           {isNya(wine) ? (
-            <span className="ws-tag ws-where">🚚 Not arrived yet{bottlesHeld ? ` ×${bottlesHeld}` : ""}</span>
+            <span className="ws-tag ws-where"><Icon name="truck" /> Not arrived yet{bottlesHeld ? ` ×${bottlesHeld}` : ""}</span>
           ) : (
             LOCATIONS.flatMap((loc) => {
               const p = placementOf(wine, loc);
-              const icon = loc === "Home" ? "🏠" : "📦";
+              const icon = <Icon name={loc === "Home" ? "home" : "box"} />;
               // "K Cellars A2 ×2" (a K Cellars box is just a letter and number); home racks are named already.
               const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spotName(spot)}`);
               const tag = (key: string, spot: string | null, title: string, text: string) =>

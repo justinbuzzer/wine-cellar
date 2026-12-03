@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Icon } from "../icons";
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
 import { LOCATIONS, type Location } from "../locations";
@@ -6,7 +7,7 @@ import { ProducerLogo } from "../logos";
 import { forgetScroll, go, href } from "../router";
 import { useWorkbook } from "../store";
 import { useStocktake } from "../stocktake";
-import { bottles, FilterHeader, Modal, restoreListPosition, TypeDot, useLongPress } from "../ui";
+import { bottles, FilterHeader, Modal, restoreListPosition, TypeDot, typeColour, useLongPress } from "../ui";
 import { sellable } from "./SellForm";
 import { MoveSheet } from "./SpotPicker";
 import { ForSaleSheet } from "./SaleLists";
@@ -229,10 +230,10 @@ export default function Cellar() {
           // On phones these move into the floating ＋ (below).
           <span className="cellar-acts">
             {onTheWay > 0 && (
-              <button className="icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals">📦 {onTheWay}</button>
+              <button className="icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals"><Icon name="box" /> {onTheWay}</button>
             )}
-            <button className="icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles">🍷</button>
-            <button className="icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell">💰</button>
+            <button className="icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles"><Icon name="glass" /></button>
+            <button className="icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell"><Icon name="coin" /></button>
             <button className="primary icon-btn add-btn" onClick={() => go("purchase")} aria-label="Add a purchase" title="Add a purchase">＋ Add</button>
           </span>
         }
@@ -321,7 +322,7 @@ export default function Cellar() {
             const id = w.wineId ?? "";
             const body = (
               <>
-                <ProducerLogo producer={w.producer} />
+                <ProducerLogo producer={w.producer} type={w.type} />
                 <div className="wc-body">
                   <div className="wc-top">
                     <TypeDot type={w.type} />
@@ -336,7 +337,7 @@ export default function Cellar() {
                   </div>
                   {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
                   {f.loc.startsWith("unplaced") && <span className="badge">{unplacedIn(w)} not placed</span>}
-                  {reservedOf(w, held.get(id)) > 0 && <span className="badge badge-held">🔒 {reservedOf(w, held.get(id))} reserved</span>}
+                  {reservedOf(w, held.get(id)) > 0 && <span className="badge badge-held"><Icon name="lock" /> {reservedOf(w, held.get(id))} reserved</span>}
                 </div>
               </>
             );
@@ -357,11 +358,17 @@ export default function Cellar() {
             return (
               <a
                 key={w.wineId ?? w.name}
-                className="wine-card hold-card"
+                className="wine-card hold-card typed"
                 href={href(`wine/${w.wineId}`)}
                 data-wine={w.wineId ?? undefined}
-                onClick={() => {
+                style={{ "--tc": typeColour(w.type) ?? "transparent", viewTransitionName: lastOpened === w.wineId ? "wine-hero" : undefined } as CSSProperties}
+                onClick={(e) => {
                   lastOpened = w.wineId;
+                  // This card (and only this one) grows into the wine's page.
+                  document.querySelectorAll<HTMLElement>(".wine-card").forEach((el) => {
+                    if (el.style.viewTransitionName) el.style.viewTransitionName = "";
+                  });
+                  e.currentTarget.style.viewTransitionName = "wine-hero";
                 }}
                 {...(sellable(w) ? hold.bind(() => setPicked(new Set([id]))) : {})}
               >
@@ -382,12 +389,12 @@ export default function Cellar() {
           <div className="choice-list">
             {onTheWay > 0 && (
               <button type="button" className="choice" onClick={() => go("arrivals")}>
-                <span>📦 Arrivals</span>
+                <span><Icon name="box" /> Arrivals</span>
                 <span className="pill-count">{onTheWay} on the way</span>
               </button>
             )}
-            <button type="button" className="choice" onClick={() => go("open")}><span>🍷 Open bottles</span></button>
-            <button type="button" className="choice" onClick={() => go("sell")}><span>💰 Sell</span></button>
+            <button type="button" className="choice" onClick={() => go("open")}><span><Icon name="glass" /> Open bottles</span></button>
+            <button type="button" className="choice" onClick={() => go("sell")}><span><Icon name="coin" /> Sell</span></button>
             <button type="button" className="choice" onClick={() => go("purchase")}><span>＋ Add a purchase</span></button>
           </div>
         </Modal>
@@ -399,10 +406,10 @@ export default function Cellar() {
           </span>
           <button type="button" className="link" onClick={() => setPicked(null)}>Cancel</button>
           <span className="select-actions">
-            {!allNya && <button type="button" onClick={() => setMoving(pickedWines)}>⇄ Move</button>}
-            <button type="button" onClick={() => setListing([...picked])}>🏷️ For sale</button>
-            <button type="button" onClick={() => go(`open/${[...picked].join(",")}`)}>🍷 Open {picked.size}</button>
-            <button type="button" className="primary" onClick={() => go(`sell/${[...picked].join(",")}`)}>💰 Sell {picked.size}</button>
+            {!allNya && <button type="button" onClick={() => setMoving(pickedWines)}><Icon name="move" /> Move</button>}
+            <button type="button" onClick={() => setListing([...picked])}><Icon name="tag" /> For sale</button>
+            <button type="button" onClick={() => go(`open/${[...picked].join(",")}`)}><Icon name="glass" /> Open {picked.size}</button>
+            <button type="button" className="primary" onClick={() => go(`sell/${[...picked].join(",")}`)}><Icon name="coin" /> Sell {picked.size}</button>
           </span>
         </div>
       )}

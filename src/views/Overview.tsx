@@ -1,3 +1,4 @@
+import { Icon, type IconName } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { formatPrice } from "../data";
@@ -15,7 +16,7 @@ import { localToday, reservations, tastingDay, tastingTitle } from "../reservemo
 import { columnLetters, drawnRows, hasGrid } from "../spots";
 import { monthsBetween } from "../prefs";
 
-import { FoldCard, TypeDot } from "../ui";
+import { FoldCard, TypeDot, typeColour } from "../ui";
 import { TYPE_ORDER, typeLabel } from "../winelist";
 import { showInCellar } from "./Cellar";
 import { Columns } from "../charts";
@@ -36,7 +37,7 @@ const dayMs = 86_400_000;
 const daysUntil = (iso: string, today: string) => Math.round((Date.parse(`${iso}T00:00:00`) - Date.parse(`${today}T00:00:00`)) / dayMs);
 
 interface Todo {
-  icon: string;
+  icon: IconName;
   text: string;
   go: string;
   to: string;
@@ -65,7 +66,7 @@ function ToDo() {
   const today = localToday();
   const items: Todo[] = [];
   const onTheWay = data.wines.filter((w) => w.wineId && isNya(w) && w.qty > 0).length;
-  if (onTheWay) items.push({ icon: "📦", text: `${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`, go: "Arrivals", to: "arrivals" });
+  if (onTheWay) items.push({ icon: "box", text: `${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`, go: "Arrivals", to: "arrivals" });
 
   // The next tasting within two weeks that still has bottles to fetch.
   const next = reservations(data.reserved)
@@ -73,7 +74,7 @@ function ToDo() {
     .sort((x, y) => (x.date ?? "").localeCompare(y.date ?? ""))[0];
   if (next) {
     items.push({
-      icon: "🍷",
+      icon: "glass",
       text: `${tastingTitle(next)}, ${tastingDay(next.date, today)} · ${next.held} bottle${next.held === 1 ? "" : "s"} to pull`,
       go: "Pull list",
       to: `reserved/${encodeURIComponent(next.id)}/pull`,
@@ -82,23 +83,23 @@ function ToDo() {
   }
 
   const drafts = data.drafts.length;
-  if (drafts) items.push({ icon: "✍", text: `${drafts} draft note${drafts === 1 ? "" : "s"} to finish`, go: "Drafts", to: "notes" });
+  if (drafts) items.push({ icon: "pen", text: `${drafts} draft note${drafts === 1 ? "" : "s"} to finish`, go: "Drafts", to: "notes" });
 
   const every = data.prefs?.stocktakeMonths ?? 0;
   const since = last ? monthsBetween(last, todayIso()) : null;
   if (st) {
     const counted = Object.keys(st.counts).length;
-    items.push({ icon: "📋", text: `Stocktake under way · ${counted} wine${counted === 1 ? "" : "s"} counted`, go: "Carry on", to: "stocktake" });
+    items.push({ icon: "clipboard", text: `Stocktake under way · ${counted} wine${counted === 1 ? "" : "s"} counted`, go: "Carry on", to: "stocktake" });
   } else if (every > 0 && since !== null && since >= every) {
-    items.push({ icon: "📋", text: `Stocktake due (last one ${since} month${since === 1 ? "" : "s"} ago)`, go: "Start", to: "stocktake", due: true });
+    items.push({ icon: "clipboard", text: `Stocktake due (last one ${since} month${since === 1 ? "" : "s"} ago)`, go: "Start", to: "stocktake", due: true });
   }
 
   const l = data.layout;
   const uncoloured = hasGrid(l) ? columnLetters(l.kcCols).flatMap((c) => drawnRows(l).map((r) => `${c}${r}`)).filter((x) => !l.colours?.[x]).length : 0;
-  if (uncoloured) items.push({ icon: "🎨", text: `${uncoloured} box${uncoloured === 1 ? "" : "es"} without a colour`, go: "Edit layout", to: "settings/layout" });
+  if (uncoloured) items.push({ icon: "palette", text: `${uncoloured} box${uncoloured === 1 ? "" : "es"} without a colour`, go: "Edit layout", to: "settings/layout" });
 
   const noLogo = logos.status === "loading" ? 0 : groups.filter((g) => !logos.get(g.name)).length;
-  if (noLogo) items.push({ icon: "🏷️", text: `${noLogo} producer${noLogo === 1 ? "" : "s"} without a logo`, go: "Logos", to: "producers" });
+  if (noLogo) items.push({ icon: "tag", text: `${noLogo} producer${noLogo === 1 ? "" : "s"} without a logo`, go: "Logos", to: "producers" });
 
   if (!items.length) return null;
   return (
@@ -106,7 +107,7 @@ function ToDo() {
       <h2>To do</h2>
       {items.map((i) => (
         <a key={i.to} className={`todo-row${i.due ? " due" : ""}`} href={href(i.to)}>
-          <span className="todo-icon" aria-hidden="true">{i.icon}</span>
+          <span className="todo-icon" aria-hidden="true"><Icon name={i.icon} /></span>
           <span className="todo-text">{i.text}</span>
           <span className="todo-go">{i.go} →</span>
         </a>
@@ -145,6 +146,7 @@ export default function Overview() {
         />
       </div>
 
+      <CellarRing bars={types} />
       <ToDo />
 
 
@@ -152,17 +154,13 @@ export default function Overview() {
         <FoldCard title="Where" summary={where.map((b) => `${b.label} ${b.value.toLocaleString()}`).join(" · ")}>
           <div className="set-fold-extra">
             <span />
-            <a href={href("storage")}>📦 Boxes and racks →</a>
+            <a href={href("storage")}><Icon name="box" /> Boxes and racks →</a>
           </div>
           <Bars
             bars={where}
             unit="bottle"
             onPick={(b) => (b.key === "nya" ? showInCellar({ status: "nya" }) : showInCellar({ loc: b.key as Location }))}
           />
-        </FoldCard>
-
-        <FoldCard title="By type" summary={top3(types)}>
-          <Bars bars={types} unit="bottle" dot onPick={(b) => showInCellar({ type: b.key === "Other" ? "" : b.key })} />
         </FoldCard>
 
         <FoldCard title="By country" summary={top3(c.byCountry)}>
@@ -208,6 +206,53 @@ export default function Overview() {
         <NotesCard n={n} year={year} />
       </div>
     </>
+  );
+}
+
+/** Bottles by wine colour as a ring, the total counting up as it opens; a colour shows those wines in the Cellar. */
+function CellarRing({ bars }: { bars: Bar[] }) {
+  const total = bars.reduce((n, b) => n + b.value, 0);
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [k, setK] = useState(still ? 1 : 0);
+  useEffect(() => {
+    if (still) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / 1100);
+      setK(1 - Math.pow(1 - p, 3));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [still]);
+  if (!total) return null;
+  let at = 0;
+  const stops = bars.map((b) => {
+    const from = at;
+    at += (b.value / total) * 360 * k;
+    return `${typeColour(b.key) ?? "var(--muted)"} ${from}deg ${at}deg`;
+  });
+  return (
+    <section className="card ring-card">
+      <div className="ring" style={{ background: `conic-gradient(${stops.join(", ")}, var(--chip) ${at}deg 360deg)` }}>
+        <div className="ring-hole">
+          <span className="ring-n">{Math.round(total * k).toLocaleString()}</span>
+          <span className="muted small">bottles</span>
+        </div>
+      </div>
+      <ul className="ring-legend">
+        {bars.map((b) => (
+          <li key={b.key}>
+            <button type="button" className="ring-row" onClick={() => showInCellar({ type: b.key === "Other" ? "" : b.key })}>
+              <span className="ring-sw" style={{ background: typeColour(b.key) ?? "var(--muted)" }} />
+              <span className="ring-name">{b.label}</span>
+              <span className="muted">{b.value.toLocaleString()}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { saveBoxName } from "../settings";
 import { shortName, type Wine } from "../data";
@@ -202,7 +203,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
       </div>
       {isLooseSpot(spot) && loc === "K Cellars" && (renaming === null ? (
         <button type="button" className="link small box-rename" onClick={() => setRenaming(boxName(spot))}>
-          ✎ {boxName(spot) ? "Rename" : "Name this box"}
+          <Icon name="edit" /> {boxName(spot) ? "Rename" : "Name this box"}
         </button>
       ) : (
         <div className="split-new box-rename">

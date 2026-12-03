@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useLayoutEffect, useMemo, useState } from "react";
 import { shortName, type Tasting } from "../data";
 import { EMPTY_QUERY, fold, highlightParts, searchNotes, tokens, type GrapeKind, type NoteQuery, type NoteSort } from "../notesearch";
@@ -6,7 +7,7 @@ import { describeError, useWorkbook } from "../store";
 import { deleteDrafts, formatSaved, newestDrafts, type Draft } from "../drafts";
 import { labelReaderOn } from "../label";
 import Reveal from "./Reveal";
-import { FilterHeader, restoreListPosition, TypeDot, useLongPress, useToast } from "../ui";
+import { FilterHeader, restoreListPosition, TypeDot, useLongPress, useToast, ScoreBadge } from "../ui";
 
 // Kept outside the component so the search survives opening a note and coming back.
 let saved: NoteQuery = EMPTY_QUERY;
@@ -84,7 +85,7 @@ export default function Notes() {
           </>
         }
         actions={
-          <button className="primary icon-btn" onClick={() => go("note/new")} aria-label="New note" title="New note">+✍</button>
+          <button className="primary icon-btn" onClick={() => go("note/new")} aria-label="New note" title="New note"><Icon name="pen" /></button>
         }
       >
             <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
@@ -289,7 +290,7 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
             ) : (
               <div className="actions drafts-actions">
                 <button type="button" className="primary" onClick={() => setRevealing(true)}>
-                  📷 Reveal with line-up photo
+                  <Icon name="camera" /> Reveal with line-up photo
                 </button>
               </div>
             ))}
@@ -322,7 +323,7 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
       }}
     >
       <div className="result-head">
-        <span className="result-score">{t.score ?? "–"}</span>
+        <ScoreBadge score={t.score} />
         <div className="result-wine">
           <div>
             <TypeDot type={t.type} />{" "}

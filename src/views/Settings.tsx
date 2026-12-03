@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { href } from "../router";
 import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
@@ -127,10 +128,10 @@ export default function Settings({ arg }: { arg?: string }) {
 
       <h3 className="set-group">Tools</h3>
       <section className="card set-tools">
-        <a href={href("storage")}>📦 Boxes and racks →</a>
-        <a href={href("stocktake")}>📋 Stocktake →</a>
-        <a href={href("producers")}>🏷️ Producer logos →</a>
-        <a href={href("diagnostics")}>🩺 Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
+        <a href={href("storage")}><Icon name="box" /> Boxes and racks →</a>
+        <a href={href("stocktake")}><Icon name="clipboard" /> Stocktake →</a>
+        <a href={href("producers")}><Icon name="tag" /> Producer logos →</a>
+        <a href={href("diagnostics")}><Icon name="pulse" /> Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
       </section>
 
       {/* Only while the storage layout has unsaved changes (text size applies straight away). */}
@@ -333,7 +334,7 @@ function FriendsCard() {
                       <strong>{f.name}</strong>{" "}
                       <span className="muted small">{f.bottles} btl · {f.orders.size} order{f.orders.size === 1 ? "" : "s"}</span>
                     </span>
-                    <button className="link small" onClick={() => { setEditing(f.key); setName(f.name); }}>✎ Rename</button>
+                    <button className="link small" onClick={() => { setEditing(f.key); setName(f.name); }}><Icon name="edit" /> Rename</button>
                   </>
                 )}
               </li>

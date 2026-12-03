@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 // Hash routes (#/cellar, #/wine/W0001 …) so deep links work on GitHub Pages.
 //
@@ -29,9 +30,22 @@ window.addEventListener("hashchange", () => {
   if (RESTORABLE.has(leaving)) positions.set(leaving, window.scrollY);
   currentHash = window.location.hash;
   const arriving = pageOf(currentHash);
-  // List pages restore their own position once they've rendered (see savedScroll).
-  if (!(RESTORABLE.has(arriving) && positions.has(arriving))) window.scrollTo(0, 0);
-  listeners.forEach((l) => l());
+  const update = () => {
+    // List pages restore their own position once they've rendered (see savedScroll).
+    if (!(RESTORABLE.has(arriving) && positions.has(arriving))) window.scrollTo(0, 0);
+    listeners.forEach((l) => l());
+  };
+  // A smooth change where the browser can (and motion isn't turned down); otherwise straight away.
+  const vt = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition;
+  if (vt && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    try {
+      vt.call(document, () => flushSync(update));
+      return;
+    } catch {
+      /* fall through */
+    }
+  }
+  update();
 });
 
 export function useRoute(): string[] {

@@ -2,6 +2,7 @@
 // Blind # is paired with one by tapping (in pouring order to start with), with your
 // guesses marked straight away. The line-up photo is still there as a backup.
 
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { shortName, type Wine } from "../data";
 import { type Draft } from "../drafts";
@@ -106,7 +107,7 @@ export default function TastingReveal({ t }: { t: Reservation }) {
   return (
     <>
       <a className="back" href={href(back)}>← {tastingTitle(t)}</a>
-      <h2 className="st-title">🕶️ Reveal</h2>
+      <h2 className="st-title"><Icon name="blind" /> Reveal</h2>
       <section className="card">
         {blind.map((d, i) => {
           const r = rowOf(pair[i]);
@@ -154,7 +155,7 @@ export default function TastingReveal({ t }: { t: Reservation }) {
         <button type="button" className="primary" disabled={busy || ready === 0} onClick={() => void save()}>
           {busy ? "Saving…" : `Save ${ready} note${ready === 1 ? "" : "s"}`}
         </button>
-        <button type="button" disabled={busy} onClick={() => setPhoto(true)}>📷 Use a photo</button>
+        <button type="button" disabled={busy} onClick={() => setPhoto(true)}><Icon name="camera" /> Use a photo</button>
       </div>
     </>
   );

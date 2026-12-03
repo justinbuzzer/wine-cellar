@@ -3,6 +3,7 @@
 // takes them all off, adds them to the bottle history and notes them on the
 // tasting; one Undo puts it all back.
 
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { shortName } from "../data";
 import { openLineUp, undoLineUp, type Pour } from "../lineup";
@@ -109,7 +110,7 @@ export default function OpenLineUp({ t, only, onClose }: { t: Reservation; only?
                   {l.row.bottles > 1 && <span className="muted"> ×{l.row.bottles}</span>}
                 </span>
                 <span className="pick-detail">
-                  {l.nya ? "🚚 Not arrived yet" : l.n === 0 ? "No bottles left to open" : `from ${l.parts.map((p) => `${sourceLabel(p.from)}${l.parts.length > 1 ? ` ×${p.n}` : ""}`).join(", ")}`}
+                  {l.nya ? <><Icon name="truck" /> Not arrived yet</> : l.n === 0 ? "No bottles left to open" : `from ${l.parts.map((p) => `${sourceLabel(p.from)}${l.parts.length > 1 ? ` ×${p.n}` : ""}`).join(", ")}`}
                 </span>
               </span>
             </button>
@@ -118,7 +119,7 @@ export default function OpenLineUp({ t, only, onClose }: { t: Reservation; only?
       </div>
       <div className="actions">
         <button type="button" className="primary" disabled={busy || n === 0} onClick={() => void open()}>
-          {busy ? "Opening…" : n ? `🍷 Open ${bottles(n)}` : "Tick the bottles to open"}
+          {busy ? "Opening…" : n ? <><Icon name="glass" /> Open {bottles(n)}</> : "Tick the bottles to open"}
         </button>
         <button type="button" className="link" disabled={busy} onClick={onClose}>Cancel</button>
       </div>

@@ -3,6 +3,7 @@
 // wine's page, the tags that show what's held, and the guard that keeps
 // reservations within the bottles you have.
 
+import { Icon } from "../icons";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { shortName, type Cell, type Wine } from "../data";
 import { LOCATIONS } from "../locations";
@@ -88,7 +89,7 @@ function Index() {
           {upcoming.map((t) => (
             <a key={t.id} className="card gb-order gb-order-row" href={link(t)}>
               <span className="gb-order-text">
-                <strong>🔒 {tastingTitle(t)}</strong>
+                <strong><Icon name="lock" /> {tastingTitle(t)}</strong>
                 <span className="muted small">
                   {plural(new Set(t.rows.map((r) => r.wineId)).size, "wine")} · {t.opened ? `${t.opened} of ${t.opened + t.held} opened` : bottles(t.held)}
                 </span>
@@ -102,10 +103,10 @@ function Index() {
             return (
               <a key={t.id} className="card gb-order gb-order-row" href={link(t)}>
                 <span className="gb-order-text">
-                  <strong>🍷 {tastingTitle(t)}</strong>
+                  <strong><Icon name="glass" /> {tastingTitle(t)}</strong>
                   <span className="muted small">
                     {plural(s.wines, "wine")}{s.avg !== null ? ` · avg ${s.avg}` : ""}
-                    {t.held > 0 && <> <span className="ws-tag ws-held">🔒 {t.held} left</span></>}
+                    {t.held > 0 && <> <span className="ws-tag ws-held"><Icon name="lock" /> {t.held} left</span></>}
                   </span>
                 </span>
                 <span className="small sl-when muted">{t.date ? tastingDay(t.date, today) : ""}</span>
@@ -363,7 +364,7 @@ function Editor({ id }: { id: string | null }) {
       ) : (
         <div className="card-head rs-head">
           <div>
-            <h2 className="st-title">{past ? "🍷" : "🔒"} {draft.name || "Tasting"}</h2>
+            <h2 className="st-title"><Icon name={past ? "glass" : "lock"} /> {draft.name || "Tasting"}</h2>
             <span className="muted small">
               {[
                 whenText(draft.date || null, today),
@@ -372,7 +373,7 @@ function Editor({ id }: { id: string | null }) {
               ].filter(Boolean).join(" · ")}
             </span>
           </div>
-          <button type="button" className="link" onClick={() => setDetails(true)} aria-label="Edit name, date and note" title="Edit name, date and note">✎</button>
+          <button type="button" className="link" onClick={() => setDetails(true)} aria-label="Edit name, date and note" title="Edit name, date and note"><Icon name="edit" /></button>
         </div>
       )}
 
@@ -380,8 +381,8 @@ function Editor({ id }: { id: string | null }) {
         <>
           {!past && tasting.held > 0 && (
             <div className="rs-actions">
-              <button type="button" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => go(`reserved/${encodeURIComponent(tasting.id)}/pull`)}>📦 Pull list</button>
-              <button type="button" className="primary" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => setOpening({})}>🍷 Open line-up</button>
+              <button type="button" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => go(`reserved/${encodeURIComponent(tasting.id)}/pull`)}><Icon name="box" /> Pull list</button>
+              <button type="button" className="primary" disabled={changed} title={changed ? "Save your changes first" : undefined} onClick={() => setOpening({})}><Icon name="glass" /> Open line-up</button>
             </div>
           )}
           <NotesActions t={tasting} results={results} wineById={wineById} />
@@ -434,9 +435,9 @@ function Editor({ id }: { id: string | null }) {
                 )}
               </div>
               <div className="sl-line-row">
-                {opened && <span className="ws-tag rs-opened">🍷 Opened{l.opened > 1 ? ` ×${l.opened}` : ""}</span>}
-                {res?.note?.blind && <span className="ws-tag">🕶️ Blind</span>}
-                {l.bottles > 0 && (past || night) && <span className="ws-tag ws-held">🔒 {l.bottles} still reserved</span>}
+                {opened && <span className="ws-tag rs-opened"><Icon name="glass" /> Opened{l.opened > 1 ? ` ×${l.opened}` : ""}</span>}
+                {res?.note?.blind && <span className="ws-tag"><Icon name="blind" /> Blind</span>}
+                {l.bottles > 0 && (past || night) && <span className="ws-tag ws-held"><Icon name="lock" /> {l.bottles} still reserved</span>}
                 {l.bottles > 0 && !past && !night && w && <WhereTags wine={w} />}
                 {opened && res && tasting && (
                   <span className="rs-note-tools">
@@ -445,7 +446,7 @@ function Editor({ id }: { id: string | null }) {
                   </span>
                 )}
                 {!past && night && l.bottles > 0 && !changed && w && !isNya(w) && (
-                  <button type="button" className="small rs-open-one" onClick={() => setOpening({ only: l.rowId })}>🍷 Open</button>
+                  <button type="button" className="small rs-open-one" onClick={() => setOpening({ only: l.rowId })}><Icon name="glass" /> Open</button>
                 )}
                 {!past && !night && (
                   <span className="rs-step-wrap">
@@ -487,7 +488,7 @@ function Editor({ id }: { id: string | null }) {
 
       {changed && (
         <div className="save-bar">
-          <button className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : tasting ? "Save tasting" : "🔒 Reserve"}</button>
+          <button className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : tasting ? "Save tasting" : <><Icon name="lock" /> Reserve</>}</button>
           {tasting ? (
             <button className="link" disabled={busy} onClick={() => { setDraft(base); setDetails(false); }}>Undo changes</button>
           ) : (
@@ -501,12 +502,12 @@ function Editor({ id }: { id: string | null }) {
 
 /** Where a wine's bottles are: K Cellars boxes and Home racks, with counts (each opens that box). */
 function WhereTags({ wine }: { wine: Wine }) {
-  if (isNya(wine)) return <span className="ws-tag">🚚 Not arrived yet</span>;
+  if (isNya(wine)) return <span className="ws-tag"><Icon name="truck" /> Not arrived yet</span>;
   return (
     <span className="ws-tags rs-where">
       {LOCATIONS.flatMap((loc) => {
         const p = placementOf(wine, loc);
-        const icon = loc === "Home" ? "🏠" : "📦";
+        const icon = <Icon name={loc === "Home" ? "home" : "box"} />;
         const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spotName(spot)}`);
         return [
           ...p.spots.map((s) => (
@@ -646,7 +647,7 @@ export function ReservedTags({ wine, link = true }: { wine: Wine; link?: boolean
   return (
     <>
       {h.by.map((b) => {
-        const text = `🔒 Reserved ×${b.bottles} · ${b.name}`;
+        const text = <><Icon name="lock" /> Reserved ×{b.bottles} · {b.name}</>;
         return link ? (
           <a key={b.id} className="ws-tag ws-held" href={href(`reserved/${encodeURIComponent(b.id)}`)}>{text}</a>
         ) : (
@@ -767,7 +768,7 @@ export function ReserveSheet({ wine, onClose }: { wine: Wine; onClose: () => voi
       )}
       <div className="actions">
         <button type="button" className="primary" disabled={busy || (max === 0 && current === 0) || (current > 0 && count === current)} onClick={() => void save()}>
-          {busy ? "Saving…" : current && count === 0 ? "Free them" : `🔒 Reserve ${count}`}
+          {busy ? "Saving…" : current && count === 0 ? "Free them" : <><Icon name="lock" /> Reserve {count}</>}
         </button>
       </div>
     </Modal>

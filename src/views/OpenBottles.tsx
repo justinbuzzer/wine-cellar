@@ -4,6 +4,7 @@
 // (Undo puts them back), then ✍ Start notes makes a draft for each. Bottles in the photo
 // that aren't in your cellar can be a note only.
 
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { shortName, type Cell, type Wine } from "../data";
 import { addDrafts, deleteDrafts } from "../drafts";
@@ -18,7 +19,7 @@ import { revealNote } from "../reveal";
 import { go, href } from "../router";
 import { placementOf } from "../spots";
 import { describeError, useWorkbook } from "../store";
-import { bottles, Stepper, TypeDot, useToast } from "../ui";
+import { bottles, celebrate, Stepper, TypeDot, useToast } from "../ui";
 import LabelFill from "./LabelFill";
 import { useHeld } from "./Reserved";
 import { sellable, WinePicker } from "./SellForm";
@@ -141,6 +142,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
       if (res.rows) putReserves(res.rows);
       setOpened(lines.map((l) => res.wines.find((w) => w.wineId === l.wineId) ?? byId.get(l.wineId)!).filter(Boolean));
       setLines([]);
+      celebrate("pour");
       toast({
         text: res.logError
           ? `Opened ${bottles(total)}, but the bottle history couldn't be updated: ${describeError(res.logError)}`
@@ -220,7 +222,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
             </div>
           ))}
           <div className="actions">
-            <button className="primary" disabled={busy} onClick={() => void startNotes(opened)}>✍ Start {n === 1 ? "a note" : `${n} notes`}</button>
+            <button className="primary" disabled={busy} onClick={() => void startNotes(opened)}><Icon name="pen" /> Start {n === 1 ? "a note" : `${n} notes`}</button>
             <button disabled={busy} onClick={() => go("cellar")}>Done</button>
           </div>
         </section>
@@ -235,7 +237,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
 
       {labelReaderOn() && (
         <div className="actions label-buttons">
-          <button type="button" className="primary label-button" aria-expanded={photo} onClick={() => setPhoto((v) => !v)}>{photo ? "Close" : "📷 Bottles"}</button>
+          <button type="button" className="primary label-button" aria-expanded={photo} onClick={() => setPhoto((v) => !v)}>{photo ? "Close" : <><Icon name="camera" /> Bottles</>}</button>
         </div>
       )}
       {photo && (
@@ -256,7 +258,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
               <span className="ar-name">
                 <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} {w.vintage ?? ""}
               </span>
-              {l.seen !== undefined && <span className="ar-seen">📷 {l.seen}</span>}
+              {l.seen !== undefined && <span className="ar-seen"><Icon name="camera" /> {l.seen}</span>}
               <button type="button" className="link" aria-label={`Leave out ${w.producer ?? ""} ${shortName(w)}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>✕</button>
             </div>
             {stocked.length > 1 ? (
@@ -284,7 +286,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
             </div>
             {h && (
               <div className="ob-for">
-                <span className="muted small">🔒 {h.total} of {w.qty} reserved</span>
+                <span className="muted small"><Icon name="lock" /> {h.total} of {w.qty} reserved</span>
                 <div className="chips">
                   {h.by.map((b) => (
                     <button key={b.id} type="button" className={l.forId === b.id ? "chip-btn on" : "chip-btn"} onClick={() => setLine(l.key, { forId: b.id })}>
@@ -312,7 +314,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
                 {bottleTitle(x.label)} <span className="muted">×{x.bottles}</span>
               </span>
               <button type="button" className={x.note ? "chip-btn on" : "chip-btn"} aria-pressed={x.note} onClick={() => setExtras((e) => e.map((y) => (y.key === x.key ? { ...y, note: !y.note } : y)))}>
-                ✍ Note only
+                <Icon name="pen" /> Note only
               </button>
               <button type="button" className="link" aria-label={`Leave out ${bottleTitle(x.label)}`} onClick={() => setExtras((e) => e.filter((y) => y.key !== x.key))}>✕</button>
             </div>
@@ -340,13 +342,13 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
       {lines.length > 0 ? (
         <div className="save-bar">
           <button className="primary" disabled={busy} onClick={() => void open()}>
-            {busy ? "Opening…" : `🍷 Open ${bottles(total)}`}
+            {busy ? "Opening…" : <><Icon name="glass" /> Open {bottles(total)}</>}
           </button>
         </div>
       ) : noteOnly.length > 0 ? (
         <div className="save-bar">
           <button className="primary" disabled={busy} onClick={() => void startNotes([])}>
-            ✍ Start {noteOnly.length === 1 ? "a note" : `${noteOnly.length} notes`}
+            <Icon name="pen" /> Start {noteOnly.length === 1 ? "a note" : `${noteOnly.length} notes`}
           </button>
         </div>
       ) : null}

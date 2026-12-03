@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useRef, useState, type ReactNode } from "react";
 import type { Invoice } from "../invoicemodel";
 import { invoiceFile, labelHints, LabelReaderError, readInvoice, type LabelResult } from "../label";
@@ -15,7 +16,7 @@ type InvoiceFile = { key: string; mediaType: string; data: string; preview: stri
  */
 export default function PurchasePhotos({
   onInvoice, onBottles,
-  invoiceText = "🧾 Scan invoice", bottlesText = "📷 Bottle photos", docName = "invoice", bottlesFirst = false,
+  invoiceText = "Scan invoice", bottlesText = "Bottle photos", docName = "invoice", bottlesFirst = false,
   hint = "An invoice (PDF, screenshot or photo) fills in the merchant, date and every wine with its price. Bottle photos: one bottle or a line-up.",
 }: {
   onInvoice: (inv: Invoice) => void;
@@ -94,8 +95,8 @@ export default function PurchasePhotos({
       {mode === "idle" && (
         <>
           <div className={`actions label-buttons${bottlesFirst ? " bottles-first" : ""}`}>
-            <button type="button" className={`label-button${bottlesFirst ? "" : " primary"}`} onClick={() => input.current?.click()}>{invoiceText}</button>
-            <button type="button" className={`label-button${bottlesFirst ? " primary" : ""}`} onClick={() => setMode("bottles")}>{bottlesText}</button>
+            <button type="button" className={`label-button${bottlesFirst ? "" : " primary"}`} onClick={() => input.current?.click()}><Icon name="receipt" /> {invoiceText}</button>
+            <button type="button" className={`label-button${bottlesFirst ? " primary" : ""}`} onClick={() => setMode("bottles")}><Icon name="camera" /> {bottlesText}</button>
           </div>
           {hint !== null && <p className="muted small">{hint}</p>}
         </>

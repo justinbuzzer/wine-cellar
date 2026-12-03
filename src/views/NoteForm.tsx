@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { config } from "../config";
 import { norm, shortName, type Tasting } from "../data";
@@ -83,7 +84,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
   const startBlind = () => setF((p) => ({ ...p, ...wineFields({}), name: `Blind #${nextBlindNumber(data.drafts)}`, blind: true }));
   const blindButton = (
     <button type="button" className="label-icon" aria-label="Blind tasting" title="Blind tasting: fill the wine in later, from the line-up photo" onClick={startBlind}>
-      🕶️
+      <Icon name="blind" />
     </button>
   );
   const set = <K extends keyof NoteState>(k: K, v: NoteState[K]) => setF((p) => ({ ...p, [k]: v }));
@@ -188,7 +189,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
   async function saveAsDraft() {
     const errs = validateDraft(f);
     if (!f.name.trim() && !f.noseTags.length && f.score === null && !f.colourHue && !f.noteFree.trim()) {
-      errs.unshift("Add something first: a wine (or 🕶️ for a blind tasting), aromas or a score.");
+      errs.unshift("Add something first: a wine (or Blind for a blind tasting), aromas or a score.");
     }
     setErrors(errs);
     if (errs.length) {
@@ -361,7 +362,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
                 <div>
                   <div className="wc-producer">{f.producer}</div>
                   <div className="wc-name">
-                    {blind && "🕶️ "}
+                    {blind && <><Icon name="blind" /> </>}
                     {shortName({ producer: f.producer, name: f.name })} <span className="muted">{f.vintage}</span>
                   </div>
                   <div className="wc-meta">

@@ -2,6 +2,8 @@
 // the workbook (config.logoFolder) and named after the producer. A copy is kept
 // on this device so they show instantly and offline. Never stored in Excel.
 
+import type { CSSProperties } from "react";
+import { lightType, typeColour } from "./ui";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { msal } from "./auth";
 import { config } from "./config";
@@ -205,7 +207,7 @@ export function LogoProvider({ children }: { children: ReactNode }) {
 // ---- Showing a logo ---------------------------------------------------------
 
 /** Small square tile: the producer's logo, or their initial when there isn't one. */
-export function ProducerLogo({ producer, size = "card" }: { producer: string | null; size?: "card" | "large" | "row" }) {
+export function ProducerLogo({ producer, size = "card", type }: { producer: string | null; size?: "card" | "large" | "row"; type?: string | null }) {
   const { get } = useLogos();
   const logo = get(producer);
   if (logo) {
@@ -216,8 +218,13 @@ export function ProducerLogo({ producer, size = "card" }: { producer: string | n
     );
   }
   const initial = (producer ?? "").replace(/^(domaine|dom\.|château|chateau|weingut|bodegas?|tenuta|cantina|maison)\s+/i, "").trim()[0];
+  const colour = typeColour(type);
   return (
-    <span className={`logo-tile logo-${size} logo-empty`} aria-hidden>
+    <span
+      className={`logo-tile logo-${size} logo-empty${colour ? " logo-mono" : ""}${lightType(type) ? " light" : ""}`}
+      style={colour ? ({ "--tc": colour } as CSSProperties) : undefined}
+      aria-hidden
+    >
       {initial?.toUpperCase() ?? ""}
     </span>
   );

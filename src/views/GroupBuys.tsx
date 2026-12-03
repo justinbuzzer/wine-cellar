@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { formatPrice, norm, shortName, type Cell } from "../data";
@@ -253,7 +254,7 @@ function OrderDetail({ order: o }: { order: GbOrder }) {
         <span className="muted small">
           <strong className="gb-me">Me</strong> · {o.me.bottles ? `${o.me.bottles} btl in your cellar` : "no bottles for you"}
         </span>
-        <button className="gb-tick gb-pill" disabled={busy} onClick={() => setEditing(true)}>✎ Edit order</button>
+        <button className="gb-tick gb-pill" disabled={busy} onClick={() => setEditing(true)}><Icon name="edit" /> Edit order</button>
       </div>
 
       {arriving && <ArriveShare order={o} lines={arriving} onClose={() => setArriving(null)} />}

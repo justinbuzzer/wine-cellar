@@ -3,7 +3,7 @@ import { formatPrice, shortName, type Tasting } from "../data";
 import { parseNote } from "../notesmodel";
 import { go, href } from "../router";
 import { useWorkbook } from "../store";
-import { TypeDot } from "../ui";
+import { TypeDot, ScoreBadge } from "../ui";
 import { hasGuess } from "../blindmodel";
 import GuessResult from "./GuessResult";
 import { notesLikeNote, vintageLabel } from "../winenotes";
@@ -42,7 +42,7 @@ export default function NoteView({ id }: { id: string }) {
               </a>
             )}
           </div>
-          <div className="big-score" aria-label="Score">{t.score ?? "–"}</div>
+          <ScoreBadge score={t.score} size="lg" label="Score" />
         </div>
         <p className="muted small">
           {t.dateTasted ?? t.yearTasted}
@@ -147,7 +147,7 @@ function NoteSection({ title, rows }: { title: string; rows: [string, string | n
 export function MiniNote({ t }: { t: Tasting }) {
   return (
     <a className="tasting-row note-link fam-note" href={href(`note/${t.tastingId}`)}>
-      <span className="fam-score">{t.score ?? "–"}</span>
+      <ScoreBadge score={t.score} size="sm" />
       <span className="fam-body">
         <span className="muted small">
           <span className="vint-badge">{vintageLabel(t)}</span>

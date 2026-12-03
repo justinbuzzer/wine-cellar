@@ -3,6 +3,7 @@
 // "Bring home" moves the ticked K Cellars bottles to Home in one go. The ticks and
 // any box you picked instead are kept on this device only.
 
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { shortName, type Wine } from "../data";
 import { moveBottles, type Move } from "../inventory";
@@ -42,7 +43,7 @@ function savePull(id: string, s: PullState): void {
   }
 }
 
-const groupName = (g: PullGroup) => (g.spot === null ? "Not placed" : `${g.loc === "Home" ? "🏠" : "📦"} ${spotName(g.spot)}`);
+const groupName = (g: PullGroup) => (g.spot === null ? "Not placed" : <><Icon name={g.loc === "Home" ? "home" : "box"} /> {spotName(g.spot)}</>);
 
 export default function PullList({ t }: { t: Reservation }) {
   const { data, putWine } = useWorkbook();
@@ -126,7 +127,7 @@ export default function PullList({ t }: { t: Reservation }) {
       <a className="back" href={href(`reserved/${encodeURIComponent(t.id)}`)}>← {tastingTitle(t)}</a>
       <div className="card-head">
         <div>
-          <h2 className="st-title">📦 Pull list</h2>
+          <h2 className="st-title"><Icon name="box" /> Pull list</h2>
           <span className="muted small">{all ? `${done} of ${all} ticked` : "Nothing left to pull"}</span>
         </div>
       </div>
@@ -142,7 +143,7 @@ export default function PullList({ t }: { t: Reservation }) {
         <section className="card pl-list">
           {groups.map((g, k) => (
             <div key={`${g.loc}-${g.spot}`} className="pl-group">
-              {(k === 0 || groups[k - 1].loc !== g.loc) && <h3 className="pl-loc">{g.loc === "nya" ? "🚚 Not arrived yet" : g.loc}</h3>}
+              {(k === 0 || groups[k - 1].loc !== g.loc) && <h3 className="pl-loc">{g.loc === "nya" ? <><Icon name="truck" /> Not arrived yet</> : g.loc}</h3>}
               {g.loc !== "nya" && (
                 <div className="pl-box">
                   {numberOf.get(g) !== undefined && <span className="bmap-num">{numberOf.get(g)}</span>}
@@ -183,10 +184,10 @@ export default function PullList({ t }: { t: Reservation }) {
             </div>
           ))}
           <div className="actions rs-actions">
-            <button type="button" disabled={busy} onClick={() => void copy()}>📋 Copy list</button>
+            <button type="button" disabled={busy} onClick={() => void copy()}><Icon name="clipboard" /> Copy list</button>
             {nBring > 0 && (
               <button type="button" className="primary" disabled={busy} onClick={() => void bringHome()}>
-                {busy ? "Moving…" : `🏠 Bring ${bottles(nBring)} home`}
+                {busy ? "Moving…" : <><Icon name="home" /> Bring {bottles(nBring)} home</>}
               </button>
             )}
           </div>

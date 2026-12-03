@@ -1,3 +1,4 @@
+import { Icon } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Cell, type Wine } from "../data";
@@ -115,7 +116,7 @@ function Index() {
       {lists.length === 0 ? (
         <section className="card">
           <p>
-            No sale lists yet. In the Cellar, press and hold wines to pick them, then tap <strong>🏷️ For sale</strong>. Or start
+            No sale lists yet. In the Cellar, press and hold wines to pick them, then tap <strong><Icon name="tag" /> For sale</strong>. Or start
             with <strong>+ New list</strong> and add wines to it.
           </p>
         </section>
@@ -378,7 +379,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
                 <div className="sl-line-row">
                   {n === 0 ? (
                     <span className="warn small">
-                      {(w?.qty ?? 0) > 0 ? `🔒 All reserved for ${held.get(l.wineId)?.by.map((b) => b.name).join(", ") ?? "a tasting"}` : "Sold out · none left in your cellar"}
+                      {(w?.qty ?? 0) > 0 ? <><Icon name="lock" /> All reserved for {held.get(l.wineId)?.by.map((b) => b.name).join(", ") ?? "a tasting"}</> : "Sold out · none left in your cellar"}
                     </span>
                   ) : (
                     <>
@@ -418,7 +419,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
 
           {list && (
             <div className="sl-actions">
-              <button type="button" disabled={busy || changed || t.bottles === 0} onClick={sell} title={changed ? "Save the list first" : undefined}>💰 Sell from this list</button>
+              <button type="button" disabled={busy || changed || t.bottles === 0} onClick={sell} title={changed ? "Save the list first" : undefined}><Icon name="coin" /> Sell from this list</button>
               <button type="button" className="link danger" disabled={busy} onClick={() => void deleteList()}>Delete list</button>
             </div>
           )}

@@ -1501,3 +1501,99 @@ body.reading .wl-top { display: none !important; }
 .wl-fold[open] > summary::before { transform: rotate(45deg); }
 .wl-fold[open] { padding-bottom: 1rem; }
 @media print { .wl-top { display: none !important; } }
+
+/* ---- The cooler look --------------------------------------------------------- */
+
+/* Line icons in place of emojis. */
+.ic { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-held .ic, .warn .ic { stroke: currentColor; }
+.label-icon .ic { width: 1.35em; height: 1.35em; }
+.todo-icon .ic { width: 1.2em; height: 1.2em; }
+
+/* Wine names, vintages and big numbers in the serif of the printed wine list. */
+.wc-name, .detail-title, .wd-vintage, .wc-vintage, .ring-n { font-family: "Cormorant Garamond", "EB Garamond", Georgia, serif; }
+.wc-name { font-size: 1.16rem; font-weight: 600; line-height: 1.1; }
+.wc-vintage { font-weight: 700; font-size: 1.12rem; }
+.detail-title, .card h2.detail-title { font-size: 1.7rem; font-weight: 600; line-height: 1.05; }
+.wine-grid .wc-name { font-size: 1.06rem; }
+
+/* A stripe in the wine's colour down each cellar card. */
+.wine-card.typed { position: relative; overflow: hidden; }
+.wine-card.typed::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tc); }
+/* No logo: a monogram tile in the wine's colour. */
+.logo-empty.logo-mono { background: linear-gradient(135deg, var(--tc), color-mix(in srgb, var(--tc) 45%, #000)); color: #fff; border-color: transparent; }
+.logo-empty.logo-mono.light { color: #2b2220; }
+
+/* The top of a wine's page: a wash of its colour, the vintage big, the best score. */
+.card.wd-hero { background: radial-gradient(120% 110% at 0% 0%, color-mix(in srgb, var(--tc) 32%, transparent), transparent 70%), var(--surface); }
+:root[data-theme="dark"] .card.wd-hero { background: radial-gradient(120% 110% at 0% 0%, color-mix(in srgb, var(--tc) 55%, transparent), transparent 72%), var(--surface); }
+.wd-hero-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.wd-vintage { font-weight: 700; font-size: 2.7rem; line-height: 0.9; }
+.wd-best { margin-left: auto; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+
+/* Scores as round badges, gold from 95. */
+.score-badge { display: inline-grid; place-items: center; flex: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; font-size: 0.95rem; font-weight: 800; background: var(--chip); color: var(--text); line-height: 1; }
+.score-badge.sm { width: 1.8rem; height: 1.8rem; font-size: 0.8rem; }
+.score-badge.lg { width: 3.3rem; height: 3.3rem; font-size: 1.35rem; }
+.score-badge.top { background: radial-gradient(circle at 35% 30%, #f6dc97, #b8872f); color: #1a1210; box-shadow: 0 0 0 2px rgba(246, 220, 151, 0.25); }
+.score-badge.none { color: var(--muted); font-weight: 500; }
+.tasting-meta { align-items: center; }
+
+/* The box map and boxes: the grille of your real crates. */
+.bmap-c[class*="bx-"], .spot-cell[class*="bx-"], .paint-loose[class*="bx-"] {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  background-size: 5px 5px;
+}
+
+/* The cellar ring on Overview. */
+.ring-card { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.ring { width: 8.5rem; height: 8.5rem; border-radius: 50%; position: relative; flex: none; }
+.ring-hole { position: absolute; inset: 1.1rem; border-radius: 50%; background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-n { font-size: 2.2rem; font-weight: 700; line-height: 1; }
+.ring-legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 150px; }
+.ring-row { display: flex; align-items: center; gap: 8px; width: 100%; border: none; background: none; padding: 4px 0; text-align: left; color: inherit; font: inherit; }
+.ring-name { flex: 1; }
+.ring-sw { width: 0.75rem; height: 0.75rem; border-radius: 3px; flex: none; }
+
+/* Frosted bars: the search bar, the tab bar and the wine page's bar blur what scrolls under them. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .fhead { background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); }
+  .wine-bar { background: color-mix(in srgb, var(--surface) 74%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); }
+  @media (max-width: 720px) {
+    .tabs.dock { background: color-mix(in srgb, var(--dock-bg) 72%, transparent); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); }
+  }
+}
+
+/* Cards press in a little when tapped. */
+.wine-card, .choice, .todo-row { transition: transform 0.12s ease, border-color 0.15s; }
+.wine-card:active, .choice:active { transform: scale(0.985); }
+
+/* A glass that fills when bottles are opened; a tick that pops when wines arrive. */
+.delight {
+  position: fixed; left: 50%; top: 42%; z-index: 300; pointer-events: none; display: grid; place-items: center;
+  width: 96px; height: 96px; border-radius: 26px; background: color-mix(in srgb, var(--surface) 88%, transparent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); animation: delight-in-out 1.5s ease forwards;
+}
+.delight svg { position: relative; width: 46px; height: 64px; stroke: var(--gold); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.delight-pour i { position: absolute; left: 35px; width: 26px; bottom: 47px; height: 0; background: #8b1e3f; border-radius: 0 0 13px 13px; animation: delight-pour 0.9s 0.2s ease-out forwards; }
+.delight-arrive { width: 84px; height: 84px; border-radius: 50%; background: #4f9a5a; }
+.delight-arrive svg { width: 42px; height: 42px; stroke: #fff; stroke-width: 3; }
+@keyframes delight-in-out {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  25% { transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); }
+}
+@keyframes delight-pour { to { height: 12px; } }
+
+/* Page changes: a quick cross-fade; a wine card grows into its page. The bars stay put. */
+.topbar { view-transition-name: topbar; }
+.tabs.dock { view-transition-name: dock; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.2s; }
+::view-transition-group(wine-hero) { animation-duration: 0.38s; animation-timing-function: cubic-bezier(0.3, 0.8, 0.3, 1); }
+::view-transition-old(wine-hero), ::view-transition-new(wine-hero) { animation-duration: 0.38s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wine-card:active, .choice:active { transform: none; }
+}

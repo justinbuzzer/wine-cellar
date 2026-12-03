@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Icon } from "../icons";
+import { useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Tasting, type Wine } from "../data";
 import { adjustBottles, markArrived, undoArrived } from "../inventory";
@@ -9,7 +10,7 @@ import { todayIso } from "../notesmodel";
 import { LOCATIONS, type Location } from "../locations";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
-import { bottles, FoldCard, Modal, Stepper, TypeDot, useToast } from "../ui";
+import { bottles, celebrate, FoldCard, Modal, ScoreBadge, Stepper, TypeDot, typeColour, useToast } from "../ui";
 import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { producerKey } from "../producers";
@@ -192,6 +193,7 @@ export default function WineDetail({ id }: { id: string }) {
       if (res.opening) putOpening(res.opening);
       setJustOpened(true);
       setDialog(null);
+      celebrate("pour");
       const openId = res.opening?.openId ?? null;
       toast({
         text: res.logError
@@ -228,13 +230,18 @@ export default function WineDetail({ id }: { id: string }) {
   // and the producer's other wines.
   const { linked, likely, otherVintages, otherAverage } = notesForWine(wine, data.tastings, data.wines);
   const related = relatedNotes(wine, data.tastings, data.wines);
+  const scores = [...linked, ...likely].map((t) => t.score).filter((x): x is number => x !== null);
+  const best = scores.length ? { score: Math.max(...scores), of: scores.length } : null;
   const producerNotes = related.sameProducer.reduce((s, g) => s + g.notes.length, 0);
 
   return (
     <>
       <a className="back" href={href("cellar")}>← Cellar</a>
 
-      <section className="card">
+      <section
+        className="card wd-hero"
+        style={{ "--tc": typeColour(wine.type) ?? "var(--accent)", viewTransitionName: "wine-hero" } as CSSProperties}
+      >
         <div className="detail-head">
           <button
             type="button"
@@ -244,7 +251,7 @@ export default function WineDetail({ id }: { id: string }) {
             aria-label={logos.get(wine.producer) ? "Change the producer's logo" : "Add a logo for this producer"}
             title={logos.get(wine.producer) ? "Change logo" : "Add logo"}
           >
-            <ProducerLogo producer={wine.producer} size="large" />
+            <ProducerLogo producer={wine.producer} size="large" type={wine.type} />
             {wine.producer && <span className="logo-button-label">{logos.get(wine.producer) ? "Change" : "+ Logo"}</span>}
           </button>
           <div>
@@ -252,11 +259,18 @@ export default function WineDetail({ id }: { id: string }) {
               <TypeDot type={wine.type} />
               <span className="wc-producer">{wine.producer}</span>
             </div>
-            <h2 className="detail-title">
-              {shortName(wine)} <span className="muted">{wine.vintage}</span>
-            </h2>
+            <h2 className="detail-title">{shortName(wine)}</h2>
             <div className="wc-meta">{[wine.type, wine.location, wine.region, wine.country].filter(Boolean).join(" · ")}</div>
           </div>
+        </div>
+        <div className="wd-hero-foot">
+          <span className="wd-vintage">{wine.vintage ?? "NV"}</span>
+          {best && (
+            <span className="wd-best">
+              <ScoreBadge score={best.score} size="lg" label={`Best score ${best.score}`} />
+              <span className="muted small">{best.of === 1 ? "your note" : `best of ${best.of}`}</span>
+            </span>
+          )}
         </div>
         {wine.status === "NYA" && <span className="badge">Not yet arrived</span>}
       </section>
@@ -271,7 +285,7 @@ export default function WineDetail({ id }: { id: string }) {
 
       {justOpened && (
         <a className="card prompt-card" href={href(`note/new/wine/${id}`)}>
-          <strong>✍ Write a tasting note</strong>
+          <strong><Icon name="pen" /> Write a tasting note</strong>
           <span className="muted">while it's in the glass →</span>
         </a>
       )}
@@ -338,18 +352,18 @@ export default function WineDetail({ id }: { id: string }) {
           {wine.status === "NYA" ? (
             <button className="primary" disabled={busy} onClick={() => setDialog("arrived")}>✓ Mark arrived</button>
           ) : (
-            <button className="primary" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("open")}>🍷 Open a bottle</button>
+            <button className="primary" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("open")}><Icon name="glass" /> Open a bottle</button>
           )}
-          <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => go(`sell/${id}/wine`)}>💰 Sell</button>
+          <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => go(`sell/${id}/wine`)}><Icon name="coin" /> Sell</button>
           <div className="more-wrap">
             <button aria-expanded={more} aria-haspopup="menu" onClick={() => setMore((m) => !m)}>⋯ More</button>
             {more && (
               <div className="more-menu" role="menu" onClick={() => setMore(false)}>
                 <button role="menuitem" disabled={busy} onClick={() => go(`purchase/wine/${id}`)}>＋ Add bottles</button>
                 <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("adjust")}>± Adjust count</button>
-                <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}>⇄ Move</button>
-                <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}>🔒 Reserve</button>
-                <button role="menuitem" onClick={() => go(`edit/${id}`)}>✎ Edit details</button>
+                <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}><Icon name="move" /> Move</button>
+                <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}><Icon name="lock" /> Reserve</button>
+                <button role="menuitem" onClick={() => go(`edit/${id}`)}><Icon name="edit" /> Edit details</button>
               </div>
             )}
           </div>
@@ -439,7 +453,7 @@ export default function WineDetail({ id }: { id: string }) {
       <section className="card">
         <div className="card-head">
           <h2>Tasting notes ({linked.length + likely.length})</h2>
-          <button onClick={() => go(`note/new/wine/${id}`)}>✍ Write a note</button>
+          <button onClick={() => go(`note/new/wine/${id}`)}><Icon name="pen" /> Write a note</button>
         </div>
         {linked.length + likely.length === 0 && <p className="muted">No tasting notes for this wine yet.</p>}
         {linked.map((t) => (
@@ -470,7 +484,7 @@ export default function WineDetail({ id }: { id: string }) {
                 {otherVintages.map((t) => (
                   <a key={t.tastingId} className="wd-rel-row" href={href(`note/${t.tastingId}`)}>
                     <span className="wd-rel-vintage">{vintageLabel(t)}</span>
-                    <strong className="wd-rel-score">{t.score ?? "–"}</strong>
+                    <ScoreBadge score={t.score} size="sm" />
                     <span className="muted small">{t.dateTasted ?? t.yearTasted ?? ""}</span>
                   </a>
                 ))}
@@ -562,6 +576,7 @@ export default function WineDetail({ id }: { id: string }) {
             void act(
               async () => {
                 const w = await markArrived(itemId, id, l, await resolveSpot(chosen));
+                celebrate("arrive");
                 // Its Group Buy line (if you bought it in one) has arrived too.
                 await arriveGroupBuyWines(itemId, [id]).then((rows) => {
                   if (!rows) return;
@@ -597,7 +612,7 @@ function TastingRow({ t }: { t: Tasting }) {
   return (
     <a className="tasting-row note-link" href={href(`note/${t.tastingId}`)}>
       <div className="tasting-meta">
-        <strong>{t.score ?? "–"}</strong>
+        <ScoreBadge score={t.score} size="sm" />
         <span className="muted">{t.dateTasted ?? t.yearTasted}</span>
         {t.source && <span className="muted">· {t.source}</span>}
       </div>
@@ -679,7 +694,7 @@ function OpenDialog({
           <div className="chips" role="radiogroup" aria-label="For a tasting">
             {held.by.map((b) => (
               <button key={b.id} type="button" role="radio" aria-checked={forId === b.id} className={forId === b.id ? "chip-btn on" : "chip-btn"} onClick={() => setForId(forId === b.id ? null : b.id)}>
-                🔒 {b.name}
+                <Icon name="lock" /> {b.name}
               </button>
             ))}
           </div>
@@ -687,7 +702,7 @@ function OpenDialog({
       )}
       {allHeld && (
         <p className="rs-warn">
-          🔒 {wine.qty === 1 ? "This bottle is" : wine.qty === 2 ? "Both bottles are" : `All ${wine.qty} bottles are`} reserved for {heldText(held)}.
+          <Icon name="lock" /> {wine.qty === 1 ? "This bottle is" : wine.qty === 2 ? "Both bottles are" : `All ${wine.qty} bottles are`} reserved for {heldText(held)}.
         </p>
       )}
       {firstTime && (
@@ -698,7 +713,7 @@ function OpenDialog({
           <>
             {held.by.map((b, i) => (
               <button key={b.id} className={i === 0 ? "primary" : ""} disabled={busy} onClick={() => onOpen(from, date, occ(b.name), spot, b.id)}>
-                {busy ? "Saving…" : `🍷 Open for ${b.name}`}
+                {busy ? "Saving…" : <><Icon name="glass" /> Open for {b.name}</>}
               </button>
             ))}
             <button disabled={busy} onClick={() => onOpen(from, date, occasion, spot, null)}>Open anyway</button>
@@ -706,7 +721,7 @@ function OpenDialog({
           </>
         ) : (
           <button className="primary" disabled={busy} onClick={() => onOpen(from, date, forName ? occ(forName) : occasion, spot, forName ? forId : null)}>
-            {busy ? "Saving…" : forName ? `🍷 Open for ${forName}` : `🍷 Open from ${from}`}
+            {busy ? "Saving…" : <><Icon name="glass" /> {forName ? `Open for ${forName}` : `Open from ${from}`}</>}
           </button>
         )}
       </div>

@@ -3,6 +3,7 @@
 // one tap marks it arrived, puts it in its box and ticks its Group Buy line. Bottles in
 // the photo that weren't on their way can go straight into Add a purchase.
 
+import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { lastPurchaseOf } from "../corrections";
 import { shortName, type Wine } from "../data";
@@ -19,7 +20,7 @@ import { go, href } from "../router";
 import { spotName } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { isNya } from "../stocktakemodel";
-import { bottles, Modal, TypeDot, useToast } from "../ui";
+import { bottles, celebrate, Modal, TypeDot, useToast } from "../ui";
 import PurchasePhotos from "./PurchasePhotos";
 import { NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 
@@ -166,6 +167,7 @@ export default function Arrivals() {
       const gb = await arriveGroupBuyWines(file, chosen.map((w) => w.wineId!)).catch(() => null);
       if (gb) putGroupBuys(gb);
       const ticked = gb ? newlyArrived(gbBefore, gb) : [];
+      celebrate("arrive");
       toast({
         text: `${done} wine${done === 1 ? "" : "s"} arrived at ${loc} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.`,
         action: {
@@ -228,8 +230,8 @@ export default function Arrivals() {
 
       {labelReaderOn() && (
         <PurchasePhotos
-          bottlesText="📷 Bottles"
-          invoiceText="🧾 Delivery note"
+          bottlesText="Bottles"
+          invoiceText="Delivery note"
           docName="delivery note"
           bottlesFirst
           hint={null}
@@ -333,7 +335,7 @@ function WineTick({ w, on, seen, onToggle }: { w: Wine; on: boolean; seen: numbe
       </span>
       {seen !== undefined && (
         <span className={`ar-seen${short ? " warn" : ""}`} title={short ? `The photo shows ${seen} of ${w.qty}; all ${w.qty} will be marked arrived.` : undefined}>
-          📷 {short ? `${seen} of ${w.qty}` : seen}
+          <Icon name="camera" /> {short ? `${seen} of ${w.qty}` : seen}
         </span>
       )}
       <span className="muted">×{w.qty}</span>
