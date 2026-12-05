@@ -1,3 +1,4 @@
+import { activeLocations, isActive, placeName } from "../locations";
 import { useMemo, useState, type ReactNode } from "react";
 import { appellationsOf } from "../appellations";
 import { shortName, type Cell, type Tasting, type Wine } from "../data";
@@ -89,11 +90,11 @@ function validate(f: FormState, adding: boolean): string[] {
     errs.push("Year purchased must be a year like 2016.");
   }
   if (adding) {
-    for (const [label, v] of [["K Cellars", f.kc], ["Home", f.home]] as const) {
-      if (!/^\d+$/.test(v.trim())) errs.push(`${label} bottles must be a whole number.`);
+    for (const [l, v] of [["K Cellars", f.kc], ["Home", f.home]] as const) {
+      if (!/^\d+$/.test(v.trim())) errs.push(`${placeName(l)} bottles must be a whole number.`);
     }
     if (/^\d+$/.test(f.kc.trim()) && /^\d+$/.test(f.home.trim()) && Number(f.kc) + Number(f.home) < 1) {
-      errs.push("Enter how many bottles you have at K Cellars or Home.");
+      errs.push(`Enter how many bottles you have at ${activeLocations().map(placeName).join(" or ")}.`);
     }
   }
   return errs;
@@ -331,12 +332,16 @@ export default function WineForm({ id }: { id?: string }) {
 
         {adding && (
           <div className="row-2">
-            <Field label="Bottles at K Cellars">
-              <input value={f.kc} onChange={set("kc")} inputMode="numeric" />
-            </Field>
-            <Field label="Bottles at Home">
-              <input value={f.home} onChange={set("home")} inputMode="numeric" />
-            </Field>
+            {isActive("K Cellars") && (
+              <Field label={`Bottles at ${placeName("K Cellars")}`}>
+                <input value={f.kc} onChange={set("kc")} inputMode="numeric" />
+              </Field>
+            )}
+            {isActive("Home") && (
+              <Field label={`Bottles at ${placeName("Home")}`}>
+                <input value={f.home} onChange={set("home")} inputMode="numeric" />
+              </Field>
+            )}
           </div>
         )}
         {adding && f.status !== "NYA" && (

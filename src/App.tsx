@@ -7,10 +7,13 @@ import { useWorkbook, WorkbookGate } from "./store";
 import { BackToTop, ToastProvider, useToast } from "./ui";
 import Cellar from "./views/Cellar";
 import Diagnostics from "./views/Diagnostics";
+import Help from "./views/Help";
+import { probeReader, useReaderBlockedId } from "./label";
 import WineDetail from "./views/WineDetail";
 import WineForm from "./views/WineForm";
 import SaleLists from "./views/SaleLists";
 import Reserved, { ReserveGuard } from "./views/Reserved";
+import { WelcomeCards } from "./views/Welcome";
 import WineList from "./views/WineList";
 import PurchaseForm from "./views/PurchaseForm";
 import SellForm from "./views/SellForm";
@@ -26,6 +29,7 @@ import Stocktake from "./views/Stocktake";
 import Settings from "./views/Settings";
 import Storage from "./views/Storage";
 import GroupBuys from "./views/GroupBuys";
+import { useFeatures } from "./features";
 import Blind from "./views/Blind";
 import Arrivals from "./views/Arrivals";
 import OpenBottles from "./views/OpenBottles";
@@ -62,6 +66,7 @@ export default function App({ account }: { account: AccountInfo | null }) {
             <TestBanner />
             <Routes />
             <ReserveGuard />
+            <WelcomeCards />
           </LogoProvider>
         </WorkbookGate>
       </Shell>
@@ -157,6 +162,11 @@ function SyncDot() {
 
 function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
   const route = useRoute();
+  const ft = useFeatures();
+  useReaderBlockedId(); // the camera buttons come and go with it
+  useEffect(() => {
+    void probeReader();
+  }, []);
   const section =
     route[0] === "wine" || route[0] === "arrivals" || route[0] === "open" || route[0] === "add" || route[0] === "edit" || route[0] === "purchase" || route[0] === "sell" || route[0] === "stocktake" || route[0] === "storage" || !route[0]
       ? "cellar"
@@ -180,7 +190,7 @@ function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
         {/* On a computer the dock sits here, between the logo and the buttons; on a phone it floats at the bottom. */}
         {tabs && (
           <nav className="tabs dock" aria-label="Sections">
-            {TABS.map((t) => (
+            {TABS.filter((t) => t.path !== "groupbuys" || ft.groupBuys).map((t) => (
               <a
                 key={t.path}
                 href={href(t.path)}
@@ -278,6 +288,8 @@ function Routes() {
       return <Sales key={arg ?? "all"} period={arg} />;
     case "diagnostics":
       return <Diagnostics />;
+    case "help":
+      return <Help />;
     default:
       return <Cellar />;
   }

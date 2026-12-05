@@ -1,3 +1,4 @@
+import { isActive, placeName } from "../locations";
 import { memo, useEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { shortName, toTable, toWine, type Wine } from "../data";
@@ -198,21 +199,21 @@ function InProgress({ st, onDiscard }: { st: St; onDiscard: () => void }) {
       {st.plan && (
         <p className="notice">Applying was interrupted. Open the review to finish it; nothing will be done twice.</p>
       )}
-      {LOCS.map((loc) => {
+      {LOCS.filter(isActive).map((loc) => {
         if (isSetUp(data.layout, loc)) {
           const b = boxProgress(st, data.layout, data.wines, loc);
           const word = loc === "Home" ? "racks" : "boxes";
           return (
             <div className="st-loc" key={loc}>
               <div className="st-loc-head">
-                <strong>{loc}</strong>
+                <strong>{placeName(loc)}</strong>
                 <span className="muted small">
                   {b.done} of {b.spots} {word} checked{eff.boxes.waiting[loc] ? ` · ${eff.boxes.waiting[loc]} wines waiting for other ${word}` : ""}
                 </span>
               </div>
               <Bar value={b.done} total={b.spots} />
               <button disabled={!!st.plan} onClick={() => go(`stocktake/count/${LOC_SLUG[loc]}`)}>
-                {b.done || b.started ? `Carry on counting ${loc}` : `Count ${loc} ${loc === "Home" ? "rack by rack" : "box by box"}`}
+                {b.done || b.started ? `Carry on counting ${placeName(loc)}` : `Count ${placeName(loc)} ${loc === "Home" ? "rack by rack" : "box by box"}`}
               </button>
             </div>
           );
@@ -221,14 +222,14 @@ function InProgress({ st, onDiscard }: { st: St; onDiscard: () => void }) {
         return (
           <div className="st-loc" key={loc}>
             <div className="st-loc-head">
-              <strong>{loc}</strong>
+              <strong>{placeName(loc)}</strong>
               <span className="muted small">
                 {p.checked} of {p.total} checked{p.differences ? ` · ${p.differences} different` : ""}
               </span>
             </div>
             <Bar value={p.checked} total={p.total} />
             <button disabled={!!st.plan} onClick={() => go(`stocktake/count/${LOC_SLUG[loc]}`)}>
-              {p.checked ? `Carry on counting ${loc}` : `Count ${loc}`}
+              {p.checked ? `Carry on counting ${placeName(loc)}` : `Count ${placeName(loc)}`}
             </button>
           </div>
         );
@@ -300,7 +301,7 @@ function Count({ loc }: { loc: Location }) {
       <>
         <a className="back" href={href("stocktake")}>← Stocktake</a>
         <div className="card-head">
-          <h2 className="st-title">Counting {loc}</h2>
+          <h2 className="st-title">Counting {placeName(loc)}</h2>
           <button className="primary st-review-btn" onClick={() => go("stocktake/review")}>Review</button>
         </div>
         <BoxGrid loc={loc} />
@@ -338,7 +339,7 @@ function Count({ loc }: { loc: Location }) {
   return (
     <>
       <a className="back" href={href("stocktake")}>← Stocktake</a>
-      <h2 className="st-title">Counting {loc}</h2>
+      <h2 className="st-title">Counting {placeName(loc)}</h2>
       <FilterHeader
         id={`stocktake-${LOC_SLUG[loc]}`}
         watch={JSON.stringify([q, sort, hide])}
@@ -390,7 +391,7 @@ function Count({ loc }: { loc: Location }) {
             >
               <span>
                 <strong>{wineLabel(w, w.wineId!)}</strong>
-                <span className="muted small"> · {w.qty === 0 ? "finished" : `K Cellars ${w.kc ?? 0} · Home ${w.home ?? 0}`}</span>
+                <span className="muted small"> · {w.qty === 0 ? "finished" : `${placeName("K Cellars")} ${w.kc ?? 0} · ${placeName("Home")} ${w.home ?? 0}`}</span>
               </span>
               <span className="st-add">+ Add</span>
             </button>
@@ -523,13 +524,13 @@ function Review() {
 
   function boxesGone(loc: Location, spots: string[]) {
     const word = loc === "Home" ? "racks" : "boxes";
-    if (!window.confirm(`Tick the ${spots.length} ${word} at ${loc} you haven't checked as empty? Bottles listed in them, and bottles not found in any ${word === "racks" ? "rack" : "box"}, then count as gone. You'll say why for each below.`)) return;
+    if (!window.confirm(`Tick the ${spots.length} ${word} at ${placeName(loc)} you haven't checked as empty? Bottles listed in them, and bottles not found in any ${word === "racks" ? "rack" : "box"}, then count as gone. You'll say why for each below.`)) return;
     const now = Date.now();
     updateStocktake(file, (s) => spots.reduce((acc, spot) => recordBox(acc, data.wines, data.layout, loc, spot, { at: now, done: true, sealed: false, items: {} }), s));
   }
 
   function markGone(loc: Location, wines: Wine[], n: number) {
-    if (!window.confirm(`Count all ${wines.length} unchecked wines at ${loc} (${bottles(n)}) as no longer there? You'll then say why for each below.`)) return;
+    if (!window.confirm(`Count all ${wines.length} unchecked wines at ${placeName(loc)} (${bottles(n)}) as no longer there? You'll then say why for each below.`)) return;
     const now = Date.now();
     updateStocktake(file, (s) => {
       const counts = { ...s.counts };
@@ -612,7 +613,7 @@ function Review() {
             <div className="st-diff" key={d.key}>
               <div className="st-name">{wineLabel(byId.get(d.wineId), d.wineId)}</div>
               <div className="muted small">
-                {bottles(d.moved)} {d.change < 0 ? "from K Cellars to Home" : "from Home to K Cellars"}
+                {bottles(d.moved)} {d.change < 0 ? `from ${placeName("K Cellars")} to ${placeName("Home")}` : `from ${placeName("Home")} to ${placeName("K Cellars")}`}
               </div>
             </div>
           ))}
@@ -649,7 +650,7 @@ function Review() {
         const word = b.loc === "Home" ? "racks" : "boxes";
         return (
           <section className="card st-review" key={b.loc}>
-            <h3>{b.loc} {word}</h3>
+            <h3>{placeName(b.loc)} {word}</h3>
             {b.spots.length === 0 ? (
               <p className="muted small">Every {b.loc === "Home" ? "rack" : "box"} is checked.</p>
             ) : (
@@ -660,7 +661,7 @@ function Review() {
                   only in unchecked {word} stay as they are.
                 </p>
                 <button className="link small" disabled={locked} onClick={() => boxesGone(b.loc, b.spots)}>
-                  I've checked every {b.loc === "Home" ? "rack" : "box"} at {b.loc}: tick the rest as empty
+                  I've checked every {b.loc === "Home" ? "rack" : "box"} at {placeName(b.loc)}: tick the rest as empty
                 </button>
               </>
             )}
@@ -712,7 +713,7 @@ function DiffRow({ d, wine, st, file, locked }: { d: Diff; wine: Wine | undefine
     <div className="st-diff" id={`d-${d.key}`}>
       <div className="st-name">{wineLabel(wine, d.wineId)}</div>
       <div className="muted small">
-        {d.loc}: listed {d.expected}, counted {d.counted}
+        {placeName(d.loc)}: listed {d.expected}, counted {d.counted}
         {d.moved > 0 && ` · ${d.moved} moved`}
         {d.moved > 0 ? ` · ${Math.abs(d.rest)} to explain` : ""}
       </div>
@@ -765,7 +766,7 @@ function Confirm({ plan, onCancel, onApply }: { plan: Plan; onCancel: () => void
           <ul className="small">
             {plan.drift.map((x) => (
               <li key={`${x.wineId}|${x.loc}`}>
-                {x.label} at {x.loc}: you counted {x.counted} when the list said {x.expected}; it now says {x.now}, so it becomes {x.target}.
+                {x.label} at {placeName(x.loc)}: you counted {x.counted} when the list said {x.expected}; it now says {x.now}, so it becomes {x.target}.
               </li>
             ))}
           </ul>

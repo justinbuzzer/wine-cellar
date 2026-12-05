@@ -4,7 +4,8 @@ import { formatPrice, shortName, type Wine } from "../data";
 import WineSheet from "./WineSheet";
 import { ListModes } from "./SaleLists";
 import { useHeld } from "./Reserved";
-import { LOCATIONS } from "../locations";
+import { activeLocations, placeName } from "../locations";
+import { href } from "../router";
 import { useWorkbook } from "../store";
 import { buildList, selectEntries, type GroupBy, type ListLocation } from "../winelist";
 
@@ -100,11 +101,11 @@ export default function WineList() {
             </select>
           </label>
         </div>
-        {data.hasLocations && (
+        {data.hasLocations && activeLocations().length > 1 && (
           <div className="seg" role="group" aria-label="Location">
-            {(["all", ...LOCATIONS] as ListLocation[]).map((l) => (
+            {(["all", ...activeLocations()] as ListLocation[]).map((l) => (
               <button key={l} className={s.loc === l ? "on" : ""} onClick={() => update({ loc: l })}>
-                {l === "all" ? "All locations" : l}
+                {l === "all" ? "All locations" : placeName(l)}
               </button>
             ))}
           </div>
@@ -145,12 +146,16 @@ export default function WineList() {
         <header className="wl-header">
           <h1>{s.heading || "The Cellar"}</h1>
           <p>
-            {s.loc === "all" ? "" : `${s.loc} · `}
+            {s.loc === "all" ? "" : `${placeName(s.loc)} · `}
             {today}
           </p>
         </header>
 
-        {sections.length === 0 && <p className="wl-empty">No bottles {s.loc === "all" ? "in the cellar" : `at ${s.loc}`}.</p>}
+        {sections.length === 0 && (
+          <p className="wl-empty">
+            No bottles {s.loc === "all" ? "in the cellar" : `at ${placeName(s.loc)}`}. <a href={href("purchase")}>Add wines →</a>
+          </p>
+        )}
 
         {shownSections.map((sec) => (
           <section key={sec.id} id={`wl-${sec.id}`} className="wl-section">

@@ -2,7 +2,7 @@ import { Icon } from "../icons";
 import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, placeName, type Location } from "../locations";
 import { ProducerLogo } from "../logos";
 import { forgetScroll, go, href } from "../router";
 import { useWorkbook } from "../store";
@@ -40,6 +40,20 @@ const DEFAULTS: Filters = {
 
 // Kept outside the component so filters survive visiting a wine and coming back.
 let saved: Filters = DEFAULTS;
+const HOLD_TIP = "wine-cellar.tip.hold";
+
+/** Once: how to pick several wines (the gesture can't be seen). */
+function HoldTip({ selling }: { selling: boolean }) {
+  const [shown, setShown] = useState(() => !localStorage.getItem(HOLD_TIP));
+  if (!shown) return null;
+  return (
+    <p className="tip">
+      <span>Tip: press and hold a wine to pick several, then {selling ? "open, move or sell" : "open or move"} them together.</span>
+      <button type="button" className="link" aria-label="Got it" onClick={() => { localStorage.setItem(HOLD_TIP, "1"); setShown(false); }}>✕</button>
+    </p>
+  );
+}
+
 /** The wine you last opened, highlighted when you come back to the list. */
 let lastOpened: string | null = null;
 
@@ -89,7 +103,7 @@ const SORTS: Record<SortKey, (a: Wine, b: Wine) => number> = {
 export function locationLine(w: Wine): string {
   if (w.kc === null || w.home === null) return bottles(w.qty);
   if (w.qty === 0) return "Finished";
-  const parts = [w.kc > 0 && `K Cellars ${w.kc}`, w.home > 0 && `Home ${w.home}`].filter(Boolean);
+  const parts = [w.kc > 0 && `${placeName("K Cellars")} ${w.kc}`, w.home > 0 && `${placeName("Home")} ${w.home}`].filter(Boolean);
   return `${bottles(w.qty)} · ${parts.join(" · ")}`;
 }
 
@@ -111,7 +125,7 @@ export default function Cellar() {
   );
   const countries = uniq(data.wines.map((w) => w.country));
   /** Locations that have boxes or racks set up (only there can a bottle be "not placed"). */
-  const laidOut = LOCATIONS.filter((l) => isSetUp(data.layout, l));
+  const laidOut = activeLocations().filter((l) => isSetUp(data.layout, l));
   /** Bottles of this wine in no box or rack, at the filter's location (or any). */
   const unplacedIn = (w: Wine) =>
     (f.loc.startsWith("unplaced:") ? [f.loc.slice(9) as Location] : laidOut).reduce((n, l) => n + (laidOut.includes(l) ? placementOf(w, l).unplaced : 0), 0);
@@ -205,7 +219,7 @@ export default function Cellar() {
         </div>
       )}
 
-      {stocktake && (
+      {stocktake && data.prefs.features.stocktake && (
         <a className="notice st-banner" href={href("stocktake")}>
           Stocktake in progress · {Object.keys(stocktake.counts).length} counted <span>Continue →</span>
         </a>
@@ -233,7 +247,7 @@ export default function Cellar() {
               <button className="icon-btn add-btn" onClick={() => go("arrivals")} aria-label={`Arrivals: ${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`} title="Arrivals"><Icon name="box" /> {onTheWay}</button>
             )}
             <button className="icon-btn" onClick={() => go("open")} aria-label="Open bottles" title="Open bottles"><Icon name="glass" /></button>
-            <button className="icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell"><Icon name="coin" /></button>
+            {data.prefs.features.selling && <button className="icon-btn" onClick={() => go("sell")} aria-label="Sell" title="Sell"><Icon name="coin" /></button>}
             <button className="primary icon-btn add-btn" onClick={() => go("purchase")} aria-label="Add a purchase" title="Add a purchase">＋ Add</button>
           </span>
         }
@@ -248,11 +262,11 @@ export default function Cellar() {
           {data.hasLocations && (
             <select value={f.loc} onChange={(e) => update({ loc: e.target.value as Filters["loc"] })} aria-label="Location">
               <option value="all">Any location</option>
-              {LOCATIONS.map((l) => (
-                <option key={l} value={l}>{l}</option>
+              {activeLocations().length > 1 && activeLocations().map((l) => (
+                <option key={l} value={l}>{placeName(l)}</option>
               ))}
               {laidOut.length > 0 && <option value="unplaced">Not placed yet</option>}
-              {laidOut.length > 1 && laidOut.map((l) => <option key={l} value={`unplaced:${l}`}>{l} · not placed yet</option>)}
+              {laidOut.length > 1 && laidOut.map((l) => <option key={l} value={`unplaced:${l}`}>{placeName(l)} · not placed yet</option>)}
               {(held.size > 0 || f.loc === "reserved" || f.loc === "free") && (
                 <>
                   <option value="reserved">Reserved</option>
@@ -314,9 +328,21 @@ export default function Cellar() {
         </div>
       )}
 
-      {list.length === 0 ? (
+      {!data.wines.some((w) => w.wineId) ? (
+        <section className="card empty-card">
+          <Icon name="glass" className="empty-icon" />
+          <h2>No wines yet</h2>
+          <p className="muted">Add the bottles you have now: photograph them or type them in.</p>
+          <div className="actions">
+            <button className="primary" onClick={() => go("purchase")}>＋ Add wines</button>
+            <a href={href("note/new")}>Write a tasting note</a>
+          </div>
+        </section>
+      ) : list.length === 0 ? (
         <p className="muted center-text">No wines match.</p>
       ) : (
+        <>
+        {list.length > 1 && <HoldTip selling={data.prefs.features.selling} />}
         <div className="wine-grid">
           {list.map((w) => {
             const id = w.wineId ?? "";
@@ -377,6 +403,7 @@ export default function Cellar() {
             );
           })}
         </div>
+        </>
       )}
 
       {!picked && (
@@ -394,7 +421,7 @@ export default function Cellar() {
               </button>
             )}
             <button type="button" className="choice" onClick={() => go("open")}><span><Icon name="glass" /> Open bottles</span></button>
-            <button type="button" className="choice" onClick={() => go("sell")}><span><Icon name="coin" /> Sell</span></button>
+            {data.prefs.features.selling && <button type="button" className="choice" onClick={() => go("sell")}><span><Icon name="coin" /> Sell</span></button>}
             <button type="button" className="choice" onClick={() => go("purchase")}><span>＋ Add a purchase</span></button>
           </div>
         </Modal>
@@ -407,9 +434,9 @@ export default function Cellar() {
           <button type="button" className="link" onClick={() => setPicked(null)}>Cancel</button>
           <span className="select-actions">
             {!allNya && <button type="button" onClick={() => setMoving(pickedWines)}><Icon name="move" /> Move</button>}
-            <button type="button" onClick={() => setListing([...picked])}><Icon name="tag" /> For sale</button>
+            {data.prefs.features.selling && <button type="button" onClick={() => setListing([...picked])}><Icon name="tag" /> For sale</button>}
             <button type="button" onClick={() => go(`open/${[...picked].join(",")}`)}><Icon name="glass" /> Open {picked.size}</button>
-            <button type="button" className="primary" onClick={() => go(`sell/${[...picked].join(",")}`)}><Icon name="coin" /> Sell {picked.size}</button>
+            {data.prefs.features.selling && <button type="button" className="primary" onClick={() => go(`sell/${[...picked].join(",")}`)}><Icon name="coin" /> Sell {picked.size}</button>}
           </span>
         </div>
       )}

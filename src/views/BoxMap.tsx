@@ -2,6 +2,7 @@
 // boxes you're after lit up: on a wine's page, and on a tasting's pull list
 // (numbered to match the list). Colours are set on the Edit layout screen only.
 
+import { placeName } from "../locations";
 import type { Location } from "../locations";
 import { boxColour, columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, rackSpot, topSpot, type Layout } from "../spots";
 import { spotHref } from "./Storage";
@@ -35,7 +36,7 @@ export default function BoxMap({ layout, loc, lit }: { layout: Layout; loc: Loca
   if (loc === "Home") {
     const racks = [...Array.from({ length: layout.homeRacks }, (_, i) => rackSpot(i + 1)), ...(layout.homeOverflow ? [HOME_OVERFLOW] : [])];
     return (
-      <div className="bmap-racks" aria-label="Home fridge">
+      <div className="bmap-racks" aria-label={`${placeName("Home")} racks`}>
         {racks.map((s) => cell(s, " rack", on.has(s) ? "" : s.replace("Rack ", "")))}
       </div>
     );
@@ -43,7 +44,7 @@ export default function BoxMap({ layout, loc, lit }: { layout: Layout; loc: Loca
 
   const cols = columnLetters(layout.kcCols);
   return (
-    <div className="bmap-wrap" aria-label="K Cellars boxes">
+    <div className="bmap-wrap" aria-label={`${placeName("K Cellars")} boxes`}>
       {hasGrid(layout) && (
         <div className="bmap" style={{ gridTemplateColumns: `18px repeat(${cols.length}, minmax(0, 1fr))` }}>
           <span />

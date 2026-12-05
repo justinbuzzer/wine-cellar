@@ -5,7 +5,7 @@
 import { config } from "./config";
 import { type Cell, type Wine } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
-import { COL_HOME, COL_KC, LOCATION_COLUMN, type Location } from "./locations";
+import { COL_HOME, COL_KC, LOCATION_COLUMN, placeName, type Location } from "./locations";
 import { excelSerial } from "./notesmodel";
 import { HISTORY_COLUMNS, toOpening, type Opening } from "./historymodel";
 import { countCells, result } from "./inventory";
@@ -61,7 +61,7 @@ export async function locateWine(wb: Workbook, wineId: string): Promise<Located>
 export async function takeBottles(wb: Workbook, at: Located, from: Location, n: number, spot: string | null = null): Promise<Wine> {
   const col = LOCATION_COLUMN[from];
   const current = count(at.row[at.col(col)]);
-  if (current < n) throw new Error(n === 1 ? `There are no bottles at ${from}.` : `There are only ${current} bottles at ${from}.`);
+  if (current < n) throw new Error(n === 1 ? `There are no bottles at ${placeName(from)}.` : `There are only ${current} bottles at ${placeName(from)}.`);
   await setCells(wb, at, countCells(at, from, current - n, { from: spot }));
   return result(at);
 }

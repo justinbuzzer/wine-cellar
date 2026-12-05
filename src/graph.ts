@@ -124,17 +124,17 @@ export async function findWorkbook(): Promise<DriveItem | null> {
       storeItemId(null);
     }
   }
-  try {
-    const item = await request<DriveItem>(
-      "GET",
-      `/me/drive/root:${encodePath(config.defaultWorkbookPath)}?${ITEM_FIELDS}`,
-    );
-    storeItemId(item.id);
-    return item;
-  } catch (e) {
-    if (e instanceof GraphError && e.status === 404) return null;
-    throw e;
+  // Yours, then one made by "Start a new cellar".
+  for (const path of [config.defaultWorkbookPath, config.newCellarPath]) {
+    try {
+      const item = await request<DriveItem>("GET", `/me/drive/root:${encodePath(path)}?${ITEM_FIELDS}`);
+      storeItemId(item.id);
+      return item;
+    } catch (e) {
+      if (!(e instanceof GraphError && e.status === 404)) throw e;
+    }
   }
+  return null;
 }
 
 export async function searchWorkbooks(text: string): Promise<DriveItem[]> {
@@ -197,6 +197,11 @@ export async function uploadFile(path: string, content: Blob): Promise<FolderFil
 export async function renameFile(id: string, name: string): Promise<FolderFile> {
   const f = await request<RawFile>("PATCH", `/me/drive/items/${id}`, { name, "@microsoft.graph.conflictBehavior": "replace" });
   return toFolderFile(f);
+}
+
+/** Saves a new file; if the name is taken, OneDrive picks a new one ("Wine Cellar 1.xlsx"). Never replaces a file. */
+export async function createFile(path: string, content: Blob): Promise<DriveItem> {
+  return request<DriveItem>("PUT", `/me/drive/root:${encodePath(path)}:/content?@microsoft.graph.conflictBehavior=rename`, content);
 }
 
 /** Moves a file to the OneDrive recycle bin. */

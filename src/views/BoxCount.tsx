@@ -1,3 +1,4 @@
+import { placeName } from "../locations";
 import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { allSpots, boxKey, boxProgress, doneSpots } from "../boxcount";
@@ -84,7 +85,7 @@ export function BoxGrid({ loc }: { loc: Location }) {
       )}
       {unplaced > 0 && (
         <p className="notice small">
-          {bottles(unplaced)} at {loc} {unplaced === 1 ? "isn't" : "aren't"} in a {loc === "Home" ? "rack" : "box"} yet. Count them in whichever{" "}
+          {bottles(unplaced)} at {placeName(loc)} {unplaced === 1 ? "isn't" : "aren't"} in a {loc === "Home" ? "rack" : "box"} yet. Count them in whichever{" "}
           {loc === "Home" ? "rack" : "box"} they're in. Any not found by the time every {loc === "Home" ? "rack" : "box"} is checked count as missing.
         </p>
       )}
@@ -143,7 +144,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
     toast({ text: `${spot} checked.` });
     if (next) go(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(next)}`);
     else {
-      toast({ text: `Every ${loc === "Home" ? "rack" : "box"} at ${loc} is checked. Review the differences when you're ready.` });
+      toast({ text: `Every ${loc === "Home" ? "rack" : "box"} at ${placeName(loc)} is checked. Review the differences when you're ready.` });
       go(`stocktake/count/${LOC_SLUG[loc]}`);
     }
   }
@@ -189,7 +190,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
         <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
       )}
       <div className="card-head">
-        <h2 className="st-title">{loc} · {spotName(spot)}</h2>
+        <h2 className="st-title">{placeName(loc)} · {spotName(spot)}</h2>
         <span className="muted small">{check?.done ? "✓ checked" : check ? "started" : "not checked"}</span>
       </div>
       {locked && <p className="notice">Applying this stocktake was interrupted. Finish it from the review before changing counts.</p>}
@@ -252,7 +253,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
             >
               <span>
                 <strong>{wineLabel(w, w.wineId!)}</strong>
-                <span className="muted small"> · {w.qty === 0 ? "finished" : `K Cellars ${w.kc ?? 0} · Home ${w.home ?? 0}`}</span>
+                <span className="muted small"> · {w.qty === 0 ? "finished" : `${placeName("K Cellars")} ${w.kc ?? 0} · ${placeName("Home")} ${w.home ?? 0}`}</span>
               </span>
               <span className="st-add">{counts[w.wineId!] ? "+1" : "+ Add"}</span>
             </button>

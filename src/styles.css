@@ -1601,3 +1601,44 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 @media (prefers-reduced-motion: reduce) {
   .wine-card:active, .choice:active { transform: none; }
 }
+
+/* ---- For friends: a new cellar, the welcome cards, places --------------------- */
+.welcome { max-width: 520px; margin: 24px auto; }
+.welcome-title { font-family: "Cormorant Garamond", "EB Garamond", Georgia, serif; font-size: 1.8rem; font-weight: 600; margin-bottom: 6px; }
+.welcome .choice-list { margin-top: 16px; }
+.welcome .choice .ic { margin-right: 4px; }
+.welcome-place { border: 1px solid var(--border); border-radius: 12px; padding: 2px 12px; margin: 10px 0; }
+.welcome-place.on { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); }
+.welcome-place .set-row:first-child { border-top: none; }
+.set-name { max-width: 14rem; }
+.set-place + .set-place { border-top: 1px solid var(--border); }
+.welcome-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 4px 0; }
+.welcome-card p { margin: 0; line-height: 1.5; }
+.welcome-icon.ic { width: 2.6rem; height: 2.6rem; stroke-width: 1.4; }
+.welcome-dots { display: flex; justify-content: center; gap: 6px; margin: 12px 0 4px; }
+.welcome-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.welcome-dots i.on { background: var(--gold); }
+
+/* Empty screens say what to do; one-time tips; How do I…? */
+.empty-card { text-align: center; padding: 28px 18px; }
+.empty-card h2 { margin: 8px 0 4px; }
+.empty-card .actions { justify-content: center; align-items: center; margin-top: 14px; }
+.empty-icon.ic { width: 2.4rem; height: 2.4rem; stroke-width: 1.4; }
+.tip { display: flex; align-items: center; gap: 10px; background: color-mix(in srgb, var(--gold) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--gold) 35%, var(--border)); border-radius: 10px; padding: 8px 12px; margin: 0 0 10px; font-size: 0.9rem; }
+.tip span { flex: 1; }
+.help-list { padding: 4px 16px; }
+.help-item { border-top: 1px solid var(--border); padding: 2px 0; }
+.help-item:first-child { border-top: none; }
+.help-item summary { cursor: pointer; padding: 10px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+.help-item summary::-webkit-details-marker { display: none; }
+.help-item summary::after { content: "▾"; color: var(--muted); }
+.help-item[open] summary::after { content: "▴"; }
+.help-item p { margin: 0 0 12px; color: color-mix(in srgb, var(--text) 85%, var(--muted)); line-height: 1.5; }
+
+/* Reading labels isn't on for this account yet */
+.reader-off-head { display: flex; align-items: center; gap: 8px; }
+.reader-off-head strong { flex: 1; }
+.reader-off p { margin: 6px 0 8px; }
+.reader-off-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reader-off-id code { user-select: all; font-size: 0.85rem; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--text) 6%, transparent); word-break: break-all; }
+.reader-off.plain { border-top: 1px solid var(--border); padding: 10px 0 4px; }

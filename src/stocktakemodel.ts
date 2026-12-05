@@ -6,6 +6,7 @@
 // until you apply, and applying works from a fixed plan so it can be retried
 // safely (see stocktake.ts).
 
+import { placeName } from "./locations";
 import { shortName, type Wine } from "./data";
 import type { BaseEntry, BoxCheck } from "./boxcount";
 import { formatSpots, parseSpots } from "./spots";
@@ -293,7 +294,7 @@ export function buildPlan(st: Stocktake, fresh: Wine[], date: string, placements
       if (r === "moved") {
         const ok = keyOf(other(d.loc), d.wineId);
         uncountedDelta.set(ok, (uncountedDelta.get(ok) ?? 0) - d.rest);
-        addReason(d.wineId, other(d.loc), `${d.rest < 0 ? `Moved from ${d.loc}` : `Moved to ${d.loc}`} (${n})`);
+        addReason(d.wineId, other(d.loc), `${d.rest < 0 ? `Moved from ${placeName(d.loc)}` : `Moved to ${placeName(d.loc)}`} (${n})`);
       }
     }
   }

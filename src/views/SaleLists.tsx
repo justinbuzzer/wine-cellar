@@ -78,11 +78,14 @@ export default function SaleLists({ arg, sub, subArg }: { arg?: string; sub?: st
 
 /** Cellar list / Sale lists, at the top of the Wine list tab. */
 export function ListModes({ on }: { on: "list" | "forsale" | "reserved" }) {
+  const ft = useWorkbook().data.prefs.features;
+  // Only the Cellar list when selling and reserving are both off.
+  if (!ft.selling && !ft.reserving && on === "list") return null;
   return (
     <div className="seg list-modes" role="group" aria-label="Lists">
       <button className={on === "list" ? "on" : ""} onClick={() => go("list")}>Cellar list</button>
-      <button className={on === "forsale" ? "on" : ""} onClick={() => go("forsale")}>Sale lists</button>
-      <button className={on === "reserved" ? "on" : ""} onClick={() => go("reserved")}>Reserved</button>
+      {(ft.selling || on === "forsale") && <button className={on === "forsale" ? "on" : ""} onClick={() => go("forsale")}>Sale lists</button>}
+      {(ft.reserving || on === "reserved") && <button className={on === "reserved" ? "on" : ""} onClick={() => go("reserved")}>Reserved</button>}
     </div>
   );
 }
@@ -349,7 +352,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
               <span>Note at the top of the PDF (optional)</span>
               <input
                 value={draft.note}
-                placeholder="e.g. Stored at K Cellars since purchase. Collection in Singapore."
+                placeholder="e.g. Stored in a wine store since purchase. Collect in town."
                 onChange={(e) => setDraft({ ...draft, note: e.target.value })}
               />
             </label>

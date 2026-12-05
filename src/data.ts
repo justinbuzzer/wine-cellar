@@ -1,7 +1,7 @@
 // Turns raw Excel table values into typed records. Columns are matched by header
 // name, so the order of columns in the spreadsheet never matters.
 
-import { COL_HOME, COL_KC } from "./locations";
+import { COL_HOME, COL_KC, SPOT_COLUMN } from "./locations";
 import type { BlindGuess } from "./blindmodel";
 
 export type Cell = string | number | boolean | null;
@@ -36,11 +36,17 @@ export function norm(s: Cell | undefined): string {
   return String(s).normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-export const INVENTORY_COLUMNS = [
+const INVENTORY_BASE = [
   "WineID", "Country", "Region", "Location", "Producer", "Name", "Vintage",
   "Alcohol %", "Blend", "Varietal", "Price", "Type", "Source", "Status",
-  "Remarks", "Qty", "Loc", "Qty K Cellars", "Qty Home",
+  "Remarks", "Qty", "Loc",
 ] as const;
+
+/** The Inventory columns the app expects (the store's follow the open workbook). */
+export const inventoryColumns = (): string[] => [...INVENTORY_BASE, COL_KC, COL_HOME];
+
+/** A table row with something in it besides Qty (a new cellar's table starts with an empty row). */
+export const hasContent = (r: Record<string, Cell>): boolean => Object.entries(r).some(([h, v]) => h !== "Qty" && v !== null);
 
 export const TASTING_COLUMNS = [
   "TastingID", "WineID", "Country", "Region", "Location", "Producer", "Name",
@@ -168,8 +174,8 @@ export function toWine(r: Record<string, Cell>): Wine {
     loc: str(r["Loc"]),
     yearPurchased: yearCell(r["Year Purchased"]),
     // These columns are added the first time a bottle is put in a box or rack.
-    kcSpots: str(r["K Cellars Box"] ?? null),
-    homeSpots: str(r["Home Rack"] ?? null),
+    kcSpots: str(r[SPOT_COLUMN["K Cellars"]] ?? null),
+    homeSpots: str(r[SPOT_COLUMN.Home] ?? null),
   };
 }
 

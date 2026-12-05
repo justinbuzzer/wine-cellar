@@ -6,7 +6,7 @@
 import { Icon } from "../icons";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { shortName, type Cell, type Wine } from "../data";
-import { LOCATIONS } from "../locations";
+import { LOCATIONS, placeName } from "../locations";
 import {
   localToday, newTastingId, reservations, reservedByWine, tastingDay, tastingTitle, trimChanges, type Cut, type Held, type Reservation, type RsRow,
 } from "../reservemodel";
@@ -508,12 +508,12 @@ function WhereTags({ wine }: { wine: Wine }) {
       {LOCATIONS.flatMap((loc) => {
         const p = placementOf(wine, loc);
         const icon = <Icon name={loc === "Home" ? "home" : "box"} />;
-        const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spotName(spot)}`);
+        const label = (spot: string) => (loc === "Home" ? spot : `${placeName(loc)} ${spotName(spot)}`);
         return [
           ...p.spots.map((s) => (
             <a key={`${loc}-${s.spot}`} className="ws-tag ws-where" href={spotHref(loc, s.spot)}>{icon} {label(s.spot)} ×{s.n}</a>
           )),
-          ...(p.unplaced > 0 ? [<span key={`${loc}-none`} className="ws-tag ws-where">{icon} {loc} ×{p.unplaced}</span>] : []),
+          ...(p.unplaced > 0 ? [<span key={`${loc}-none`} className="ws-tag ws-where">{icon} {placeName(loc)} ×{p.unplaced}</span>] : []),
         ];
       })}
     </span>

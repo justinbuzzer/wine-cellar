@@ -7,9 +7,10 @@ import { clearSnapshots } from "../offline";
 import { config } from "../config";
 import { changeGroupBuy } from "../groupbuys";
 import { isMe, personKey } from "../groupbuymodel";
-import { LOCATIONS } from "../locations";
-import { STOCKTAKE_EVERY, type AppPrefs } from "../prefs";
-import { Fold, InstallButton, useFold } from "../ui";
+import { activeLocations, isActive, placeName, type Location } from "../locations";
+import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Features } from "../prefs";
+import { bottles, Fold, InstallButton, useFold } from "../ui";
+import ReaderOff from "./ReaderOff";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
   type Layout, spotName, BOX_COLOURS, boxColour, colourLabel, type BoxColour,
@@ -57,6 +58,7 @@ export default function Settings({ arg }: { arg?: string }) {
   }
 
   const cols = columnLetters(f.kcCols);
+  const ft = data.prefs.features;
   return (
     <>
       <h2 className="st-title">Settings</h2>
@@ -65,14 +67,22 @@ export default function Settings({ arg }: { arg?: string }) {
       <ThemeCard />
       <TextSizeCard />
 
-      <h3 className="set-group">Purchases and stocktakes</h3>
+      <h3 className="set-group">Your cellar</h3>
+      <PlacesCard />
+      <FeaturesCard />
+
+      <h3 className="set-group">{ft.stocktake ? "Purchases and stocktakes" : "Purchases"}</h3>
       <PrefsCard />
 
-      <h3 className="set-group">Group Buys</h3>
-      <FriendsCard />
+      {ft.groupBuys && (
+        <>
+          <h3 className="set-group">Group Buys</h3>
+          <FriendsCard />
+        </>
+      )}
 
       <h3 className="set-group">Storage layout</h3>
-      <Fold id="set-kc" title="K Cellars boxes" summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
+      {isActive("K Cellars") && <Fold id="set-kc" title={`${placeName("K Cellars")} boxes`} summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
         <div className="set-fold-extra">
           <span />
           <a href={href("storage")}>View boxes →</a>
@@ -100,9 +110,9 @@ export default function Settings({ arg }: { arg?: string }) {
         />
 
         <PaintBoxes f={f} cols={cols} onChange={(colours) => set({ colours })} />
-      </Fold>
+      </Fold>}
 
-      <Fold title="Home fridge" summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
+      {isActive("Home") && <Fold id={isActive("K Cellars") ? undefined : "set-kc"} title={`${placeName("Home")} racks`} summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
         <Num label="Racks" hint="Rack 1 at the top" value={f.homeRacks} max={MAX_RACKS} onChange={(homeRacks) => set({ homeRacks })} />
         <label className="set-row switch">
           <span>Overflow spot</span>
@@ -114,12 +124,12 @@ export default function Settings({ arg }: { arg?: string }) {
             {f.homeOverflow && <span className="chip dashed">{HOME_OVERFLOW}</span>}
           </div>
         )}
-      </Fold>
+      </Fold>}
 
       {lost.length > 0 && (
         <p className="notice">
           {lost.length === 1 ? "This spot holds" : "These spots hold"} bottles but {lost.length === 1 ? "isn't" : "aren't"} in the layout:{" "}
-          {lost.map((x) => `${x.loc} ${x.s} (${x.n})`).join(", ")}. They'll show under “Not in your layout” on the boxes page until you move them.
+          {lost.map((x) => `${placeName(x.loc)} ${x.s} (${x.n})`).join(", ")}. They'll show under “Not in your layout” on the boxes page until you move them.
         </p>
       )}
 
@@ -128,8 +138,9 @@ export default function Settings({ arg }: { arg?: string }) {
 
       <h3 className="set-group">Tools</h3>
       <section className="card set-tools">
+        <a href={href("help")}><Icon name="note" /> How do I…? →</a>
         <a href={href("storage")}><Icon name="box" /> Boxes and racks →</a>
-        <a href={href("stocktake")}><Icon name="clipboard" /> Stocktake →</a>
+        {ft.stocktake && <a href={href("stocktake")}><Icon name="clipboard" /> Stocktake →</a>}
         <a href={href("producers")}><Icon name="tag" /> Producer logos →</a>
         <a href={href("diagnostics")}><Icon name="pulse" /> Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
       </section>
@@ -198,15 +209,15 @@ function PrefsCard() {
   const [busy, setBusy] = useState(false);
   const gstNum = Number(gst);
   const gstOk = gst.trim() !== "" && Number.isFinite(gstNum) && gstNum >= 0 && gstNum <= 50;
-  const next: AppPrefs = { ...f, gstRate: gstOk ? gstNum : f.gstRate };
+  const next: AppPrefs = { ...data.prefs, defaultWhere: f.defaultWhere, defaultNya: f.defaultNya, stocktakeMonths: f.stocktakeMonths, gstRate: gstOk ? gstNum : f.gstRate };
   const changed = JSON.stringify(next) !== JSON.stringify(data.prefs);
   const [open, toggle] = useFold();
   const p = data.prefs;
   const summary = [
-    p.defaultWhere,
+    activeLocations().length > 1 ? placeName(p.defaultWhere) : null,
     p.defaultNya ? "not yet arrived" : null,
     `GST ${p.gstRate}%`,
-    p.stocktakeMonths ? `stocktake every ${p.stocktakeMonths} mo` : "no stocktake reminder",
+    !p.features.stocktake ? null : p.stocktakeMonths ? `stocktake every ${p.stocktakeMonths} mo` : "no stocktake reminder",
   ].filter(Boolean).join(" · ");
 
   async function save() {
@@ -228,14 +239,16 @@ function PrefsCard() {
 
   return (
     <Fold title="Add a purchase starts with" summary={summary} open={open || changed} onToggle={toggle}>
-      <div className="set-row">
-        <span>Bottles go to</span>
-        <div className="seg set-seg">
-          {LOCATIONS.map((l) => (
-            <button key={l} type="button" className={f.defaultWhere === l ? "on" : ""} onClick={() => setF({ ...f, defaultWhere: l })}>{l}</button>
-          ))}
+      {activeLocations().length > 1 && (
+        <div className="set-row">
+          <span>Bottles go to</span>
+          <div className="seg set-seg">
+            {activeLocations().map((l) => (
+              <button key={l} type="button" className={f.defaultWhere === l ? "on" : ""} onClick={() => setF({ ...f, defaultWhere: l })}>{placeName(l)}</button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       <label className="set-row switch">
         <span>Not yet arrived ticked</span>
         <input type="checkbox" checked={f.defaultNya} onChange={(e) => setF({ ...f, defaultNya: e.target.checked })} />
@@ -247,8 +260,8 @@ function PrefsCard() {
         </span>
       </label>
 
-      <h2 className="set-sub">Stocktake reminder</h2>
-      <div className="set-row">
+      {p.features.stocktake && <h2 className="set-sub">Stocktake reminder</h2>}
+      {p.features.stocktake && <div className="set-row">
         <span>Remind me on the Overview</span>
         <div className="seg set-seg">
           {STOCKTAKE_EVERY.map((m) => (
@@ -257,7 +270,7 @@ function PrefsCard() {
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       {changed && (
         <div className="actions">
@@ -265,6 +278,129 @@ function PrefsCard() {
           <button className="link" disabled={busy} onClick={() => { setF(data.prefs); setGst(String(data.prefs.gstRate)); }}>Undo changes</button>
         </div>
       )}
+    </Fold>
+  );
+}
+
+type PlaceForm = Pick<AppPrefs, "storeName" | "homeName" | "storeOn" | "homeOn" | "currency">;
+const placeForm = (p: AppPrefs): PlaceForm => ({ storeName: p.storeName, homeName: p.homeName, storeOn: p.storeOn, homeOn: p.homeOn, currency: p.currency });
+
+const PLACE_ROWS = [
+  { loc: "K Cellars", on: "storeOn", name: "storeName", title: "A wine store", hint: "boxes you rent, with a box map" },
+  { loc: "Home", on: "homeOn", name: "homeName", title: "At home", hint: "racks, a fridge, a cupboard" },
+] as const;
+
+/** Your two places (rename one, or switch it off) and the currency, saved in the workbook. */
+function PlacesCard() {
+  const { data, putPrefs } = useWorkbook();
+  const toast = useToast();
+  const p = data.prefs;
+  const [f, setF] = useState<PlaceForm>(placeForm(p));
+  const [busy, setBusy] = useState(false);
+  const [open, toggle] = useFold();
+  const changed = JSON.stringify(f) !== JSON.stringify(placeForm(p));
+  const at = (l: Location) => data.wines.reduce((s, w) => s + Math.max(0, (l === "Home" ? w.home : w.kc) ?? 0), 0);
+  const summary = [p.storeOn && p.storeName, p.homeOn && p.homeName].filter(Boolean).join(" and ") + ` · ${p.currency}`;
+
+  async function save() {
+    if (!f.storeOn && !f.homeOn) return toast({ text: "Keep at least one place.", error: true });
+    for (const r of PLACE_ROWS) {
+      if (!f[r.on] && p[r.on] && at(r.loc) > 0) return toast({ text: `${bottles(at(r.loc))} are at ${p[r.name]}. Move them before switching it off.`, error: true });
+      if (f[r.on] && !f[r.name].trim()) return toast({ text: "Give each place you use a name.", error: true });
+    }
+    const next: AppPrefs = {
+      ...p,
+      ...f,
+      storeName: f.storeName.trim() || p.storeName,
+      homeName: f.homeName.trim() || p.homeName,
+      defaultWhere: !f.storeOn ? "Home" : !f.homeOn ? "K Cellars" : p.defaultWhere,
+    };
+    setBusy(true);
+    try {
+      await savePrefs(data.file.id, next);
+      putPrefs(next);
+      toast({ text: "Saved." });
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Fold title="Places and currency" summary={summary} open={open || changed} onToggle={toggle}>
+      {PLACE_ROWS.map((r) => (
+        <div key={r.loc} className="set-place">
+          <label className="set-row switch">
+            <span>{r.title} <span className="muted small">{r.hint}</span></span>
+            <input type="checkbox" checked={f[r.on]} onChange={(e) => setF({ ...f, [r.on]: e.target.checked })} />
+          </label>
+          {f[r.on] && (
+            <label className="set-row">
+              <span>Called</span>
+              <input className="set-name" value={f[r.name]} maxLength={30} onChange={(e) => setF({ ...f, [r.name]: e.target.value })} aria-label={`${r.title}: name`} />
+            </label>
+          )}
+        </div>
+      ))}
+      <label className="set-row">
+        <span>Prices in</span>
+        <select value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} aria-label="Currency">
+          {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          {!(CURRENCIES as readonly string[]).includes(f.currency) && <option value={f.currency}>{f.currency}</option>}
+        </select>
+      </label>
+      {changed && (
+        <div className="actions">
+          <button className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+          <button className="link" disabled={busy} onClick={() => setF(placeForm(p))}>Undo changes</button>
+        </div>
+      )}
+    </Fold>
+  );
+}
+
+const FEATURE_HINTS: Record<keyof Features, string> = {
+  groupBuys: "split a purchase with friends",
+  selling: "sell bottles, keep sale lists",
+  reserving: "hold bottles for a tasting, with a pull list",
+  blind: "taste without knowing the wine, then reveal it",
+  stocktake: "count your bottles box by box",
+};
+
+/** The extras: each switch saves straight away and shows or hides that part of the app. */
+function FeaturesCard() {
+  const { data, putPrefs } = useWorkbook();
+  const toast = useToast();
+  const [open, toggle] = useFold();
+  const [busy, setBusy] = useState(false);
+  const ft = data.prefs.features;
+  const keys = Object.keys(FEATURE_LABELS) as (keyof Features)[];
+  const on = keys.filter((k) => ft[k]);
+  const summary = on.length === keys.length ? "All on" : on.length ? on.map((k) => FEATURE_LABELS[k]).join(", ") : "Just the basics";
+
+  async function flip(k: keyof Features, v: boolean) {
+    const next: AppPrefs = { ...data.prefs, features: { ...ft, [k]: v } };
+    setBusy(true);
+    try {
+      await savePrefs(data.file.id, next);
+      putPrefs(next);
+      toast({ text: `${FEATURE_LABELS[k]} ${v ? "on" : "off"}.` });
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Fold title="Features" summary={summary} open={open} onToggle={toggle}>
+      {keys.map((k) => (
+        <label key={k} className="set-row switch">
+          <span>{FEATURE_LABELS[k]} <span className="muted small">{FEATURE_HINTS[k]}</span></span>
+          <input type="checkbox" checked={ft[k]} disabled={busy} onChange={(e) => void flip(k, e.target.checked)} />
+        </label>
+      ))}
     </Fold>
   );
 }
@@ -370,6 +506,7 @@ function AccountCard() {
         <span>Last read from OneDrive</span>
         <span className="muted small">{syncing ? "Reading now…" : syncedAt ? when(syncedAt) : "Showing this device's saved copy"}</span>
       </div>
+      <ReaderOff plain />
       <div className="actions">
         <button disabled={syncing} onClick={() => void refresh()}>⟳ Refresh now</button>
         <button

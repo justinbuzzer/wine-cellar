@@ -11,7 +11,7 @@ import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../grou
 import { markArrived, undoArrived } from "../inventory";
 import { groupBottles, planInvoice, type Invoice } from "../invoicemodel";
 import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, isActive, placeName, type Location } from "../locations";
 import { GST_RATE } from "../purchase";
 import type { Purchase } from "../purchasemodel";
 import type { GbRow } from "../groupbuymodel";
@@ -97,7 +97,7 @@ export default function Arrivals() {
   const chosen = waiting.filter((w) => ticked.has(w.wineId!));
   // Where they go: as you choose, else Home when every ticked wine was bought for Home.
   const homeOnly = chosen.length > 0 && chosen.every((w) => (w.home ?? 0) > 0 && (w.kc ?? 0) === 0);
-  const loc: Location = locPick ?? (homeOnly ? "Home" : "K Cellars");
+  const loc: Location = locPick ?? (!isActive("K Cellars") || (homeOnly && isActive("Home")) ? "Home" : "K Cellars");
   const boxFor = (w: Wine) => (w.wineId! in own ? own[w.wineId!] : spot);
   const total = chosen.reduce((s, w) => s + w.qty, 0);
 
@@ -169,7 +169,7 @@ export default function Arrivals() {
       const ticked = gb ? newlyArrived(gbBefore, gb) : [];
       celebrate("arrive");
       toast({
-        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${loc} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.`,
+        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${placeName(loc)} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.`,
         action: {
           label: "Undo",
           run: async () => {
@@ -281,8 +281,8 @@ export default function Arrivals() {
       {chosen.length > 0 && (
         <section id="ar-where" className="card ar-where">
           <div className="seg">
-            {LOCATIONS.map((l) => (
-              <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>{l}</button>
+            {activeLocations().map((l) => (
+              <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>{placeName(l)}</button>
             ))}
           </div>
           <SpotSelect loc={loc} value={spot} onChange={(s) => setSpot(s)} />
@@ -305,7 +305,7 @@ export default function Arrivals() {
         <div className="save-bar ar-bar">
           {/* Where they'll go, with a way down to change it (the list can be long). */}
           <button type="button" className="link small ar-dest" onClick={() => document.getElementById("ar-where")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
-            {loc} · {boxText(spot)} ▾
+            {placeName(loc)} · {boxText(spot)} ▾
           </button>
           <button className="primary" disabled={busy} onClick={() => void save()}>
             {busy ? `Saving ${step}…` : `✓ ${chosen.length} wine${chosen.length === 1 ? "" : "s"} arrived · ${bottles(total)}`}

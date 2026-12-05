@@ -7,6 +7,7 @@
 // Bottles not covered by the list are "not placed". The bottle counts (Qty K
 // Cellars / Qty Home) stay the source of truth; the spot list only says where.
 
+import { placeName } from "./locations";
 import type { Cell, Wine } from "./data";
 import type { Location } from "./locations";
 
@@ -319,7 +320,7 @@ export const boxName = (spot: string | null): string => (spot ? BOX_NAMES[spot] 
 export const isLooseSpot = (spot: string | null): boolean => !!spot && /^L\d+$/.test(spot);
 /** "L3 · Burgundy 2019" for a named box, else just "L3"; "not placed" for none. */
 export const spotName = (spot: string | null) => (spot === null ? "not placed" : boxName(spot) ? `${spot} · ${boxName(spot)}` : spot);
-export const sourceLabel = (s: { loc: Location; spot: string | null }) => `${s.loc} · ${spotName(s.spot)}`;
+export const sourceLabel = (s: { loc: Location; spot: string | null }) => `${placeName(s.loc)} · ${spotName(s.spot)}`;
 
 /** Bottles per spot at a location (wines on order aren't there yet, so they're left out). */
 export function spotTotals(wines: Wine[], loc: Location): { bySpot: Map<string, number>; unplaced: number; unplacedWines: number } {

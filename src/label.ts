@@ -2,7 +2,8 @@
 // (a Cloudflare Worker that holds the Claude API key), and match the answer to
 // wines you already have. Photos are never stored anywhere.
 
-import { getToken } from "./auth";
+import { useSyncExternalStore } from "react";
+import { getToken, msal } from "./auth";
 import { config } from "./config";
 import { norm, shortName, type Tasting, type Wine } from "./data";
 import { sameWineKey, vintageKey } from "./dupes";
@@ -12,7 +13,67 @@ export const LABEL_FIELDS = ["producer", "name", "vintage", "type", "country", "
 export type LabelField = (typeof LABEL_FIELDS)[number];
 export type LabelResult = Record<LabelField, string> & { unsure: LabelField[]; readable: boolean };
 
-export const labelReaderOn = (): boolean => !!config.labelReaderUrl;
+// ---- Is the label reader on for this account? ------------------------------------
+// The reader only reads labels for the Microsoft accounts its owner has added. Anyone
+// else gets a 403 with their ID: the app then hides the camera buttons and shows the
+// ID to send to the owner (ReaderOff). Asked once each time the app starts.
+
+const READER_KEY = "wine-cellar.labelReader";
+const readerListeners = new Set<() => void>();
+const thisAccount = () => msal.getActiveAccount()?.homeAccountId ?? "";
+
+function readerState(): { account: string; blockedId: string | null } | null {
+  try {
+    return JSON.parse(localStorage.getItem(READER_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** The ID to send to the owner, while this account isn't on the label reader's list. */
+export function readerBlockedId(): string | null {
+  const s = readerState();
+  return s && s.account === thisAccount() ? s.blockedId : null;
+}
+
+function setReaderBlocked(blockedId: string | null) {
+  const s = readerState();
+  if (s && s.account === thisAccount() && s.blockedId === blockedId) return;
+  localStorage.setItem(READER_KEY, JSON.stringify({ account: thisAccount(), blockedId }));
+  readerListeners.forEach((l) => l());
+}
+
+export function useReaderBlockedId(): string | null {
+  return useSyncExternalStore((l) => {
+    readerListeners.add(l);
+    return () => readerListeners.delete(l);
+  }, readerBlockedId);
+}
+
+export const labelReaderOn = (): boolean => !!config.labelReaderUrl && !readerBlockedId();
+
+let probed = false;
+/** Once per app start: may this account use the reader? (An empty request: nothing is read and it costs nothing.) */
+export async function probeReader(): Promise<void> {
+  if (probed || !config.labelReaderUrl || navigator.onLine === false) return;
+  probed = true;
+  try {
+    const token = await getToken();
+    const res = await fetch(`${config.labelReaderUrl}/bottles`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (res.status === 403) {
+      const body = (await res.json().catch(() => ({}))) as { userId?: string };
+      if (body.userId) setReaderBlocked(body.userId);
+    } else if (res.status === 400) {
+      setReaderBlocked(null); // past the account check, stopped only for having no photo
+    }
+  } catch {
+    // Offline or unreachable: keep what we knew.
+  }
+}
 
 /** Longest edge sent to Claude. Labels stay sharp; each photo costs well under a cent. */
 const MAX_EDGE = 1568;
@@ -78,6 +139,7 @@ export async function readBottles(images: { mediaType: string; data: string }[],
     throw new LabelReaderError("Couldn't reach the label reader. Check your connection and try again.");
   }
   const body = (await res.json().catch(() => ({}))) as { error?: string; userId?: string; bottles?: Omit<LabelResult, "readable">[]; readable?: boolean };
+  if (res.status === 403 && body.userId) setReaderBlocked(body.userId);
   if (!res.ok || !Array.isArray(body.bottles)) throw new LabelReaderError(body.error ?? `The label reader failed (${res.status}).`, body.userId);
   if (body.readable === false) return [];
   return body.bottles.map((b) => ({ ...b, readable: true }));
@@ -117,6 +179,7 @@ export async function readInvoice(files: { mediaType: string; data: string }[], 
     throw new LabelReaderError("Couldn't reach the invoice reader. Check your connection and try again.");
   }
   const body = (await res.json().catch(() => ({}))) as { error?: string; userId?: string; invoice?: Invoice };
+  if (res.status === 403 && body.userId) setReaderBlocked(body.userId);
   if (!res.ok || !body.invoice) {
     throw new LabelReaderError(
       res.status === 404 ? "The invoice reader isn't switched on yet (the Worker needs updating)." : body.error ?? `The invoice reader failed (${res.status}).`,

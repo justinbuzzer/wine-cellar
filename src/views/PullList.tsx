@@ -3,6 +3,7 @@
 // "Bring home" moves the ticked K Cellars bottles to Home in one go. The ticks and
 // any box you picked instead are kept on this device only.
 
+import { isActive, placeName } from "../locations";
 import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { shortName, type Wine } from "../data";
@@ -175,7 +176,7 @@ export default function PullList({ t }: { t: Reservation }) {
                         title="Take it from there instead"
                         onClick={() => update({ ...state, picks: { ...state.picks, [i.wine.wineId ?? ""]: sourceKey(other) } })}
                       >
-                        or {other.loc === "Home" ? "Home" : "K Cellars"} · {spotName(other.spot)}
+                        or {placeName(other.loc as Location)} · {spotName(other.spot)}
                       </button>
                     )}
                   </div>
@@ -185,9 +186,9 @@ export default function PullList({ t }: { t: Reservation }) {
           ))}
           <div className="actions rs-actions">
             <button type="button" disabled={busy} onClick={() => void copy()}><Icon name="clipboard" /> Copy list</button>
-            {nBring > 0 && (
+            {nBring > 0 && isActive("Home") && (
               <button type="button" className="primary" disabled={busy} onClick={() => void bringHome()}>
-                {busy ? "Moving…" : <><Icon name="home" /> Bring {bottles(nBring)} home</>}
+                {busy ? "Moving…" : <><Icon name="home" /> Bring {bottles(nBring)} to {placeName("Home")}</>}
               </button>
             )}
           </div>

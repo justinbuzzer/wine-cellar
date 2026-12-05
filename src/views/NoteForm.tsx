@@ -82,7 +82,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
   /** Tasted blind: the wine is filled in later, from the line-up photo. Saved only as a draft. */
   const blind = !isEdit && (f.blind || isBlindName(f.name)) && !f.producer && !f.wineId;
   const startBlind = () => setF((p) => ({ ...p, ...wineFields({}), name: `Blind #${nextBlindNumber(data.drafts)}`, blind: true }));
-  const blindButton = (
+  const blindButton = !data.prefs.features.blind ? null : (
     <button type="button" className="label-icon" aria-label="Blind tasting" title="Blind tasting: fill the wine in later, from the line-up photo" onClick={startBlind}>
       <Icon name="blind" />
     </button>

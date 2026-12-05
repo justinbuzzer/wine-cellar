@@ -5,7 +5,7 @@ import { formatPrice, norm, shortName, type Cell } from "../data";
 import { changeGroupBuy, today } from "../groupbuys";
 import { friends, groupOrders, isMe, ME, orderTitle, personKey, totals, type GbLine, type GbOrder, type GbPerson } from "../groupbuymodel";
 import { addWine, adjustBottles, moveBottles, updateWine } from "../inventory";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, placeName, type Location } from "../locations";
 import { go, href } from "../router";
 import { placementOf } from "../spots";
 import { describeError, useWorkbook } from "../store";
@@ -380,7 +380,7 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
   const resolveSpot = useResolveSpot();
   const { busy, run } = useGroupWrite();
   const mine = lines.filter((l) => l.mine > 0 && l.wineId);
-  const [loc, setLoc] = useState<Location>(mine[0]?.to ?? "K Cellars");
+  const [loc, setLoc] = useState<Location>(mine[0]?.to ?? activeLocations()[0]);
   const [spot, setSpot] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const myBottles = mine.reduce((n, l) => n + l.mine, 0);
@@ -392,7 +392,7 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
       // Your bottles were added (not placed) where the purchase said; move them if they went elsewhere.
       const moves = mine.flatMap((l) => {
         const wine = data.wines.find((w) => w.wineId === l.wineId);
-        const from: Location = l.to ?? "K Cellars";
+        const from: Location = l.to ?? activeLocations()[0];
         const n = wine ? Math.min(l.mine, placementOf(wine, from).unplaced) : 0;
         return n > 0 && (loc !== from || s) ? [{ wineId: l.wineId!, from: { loc: from, spot: null }, to: { loc, spot: s }, n }] : [];
       });
@@ -419,15 +419,15 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
           : `Your ${bottles(myBottles)} of ${mine.length} wine${mine.length === 1 ? "" : "s"} from ${orderTitle(order)}. All ${lines.length} wines will be marked arrived.`}
       </p>
       <div className="seg">
-        {LOCATIONS.map((l) => (
-          <button key={l} className={l === loc ? "on" : ""} onClick={() => { setLoc(l); setSpot(null); }}>{l}</button>
+        {activeLocations().map((l) => (
+          <button key={l} className={l === loc ? "on" : ""} onClick={() => { setLoc(l); setSpot(null); }}>{placeName(l)}</button>
         ))}
       </div>
       <SpotSelect loc={loc} value={spot} onChange={setSpot} />
       {error && <p className="form-errors">{error}</p>}
       <div className="actions">
         <button className="primary" disabled={busy} onClick={() => void save()}>
-          {busy ? "Saving…" : `✓ ${lines.length === 1 ? "Arrived" : "All arrived"}${spot && spot !== NEW_LOOSE ? ` · ${loc} ${spot}` : ` at ${loc}`}`}
+          {busy ? "Saving…" : `✓ ${lines.length === 1 ? "Arrived" : "All arrived"}${spot && spot !== NEW_LOOSE ? ` · ${placeName(loc)} ${spot}` : ` at ${placeName(loc)}`}`}
         </button>
       </div>
     </Modal>
@@ -498,7 +498,7 @@ function EditOrder({ order, onClose }: { order: GbOrder; onClose: () => void }) 
         const split = splits[i];
         const price = priceOf(prices[i]);
         const priceChanged = price !== line.price;
-        const to: Location = line.to ?? "K Cellars";
+        const to: Location = line.to ?? activeLocations()[0];
         const delta = (split[ME] ?? 0) - (start[ME] ?? 0);
         let wineId = line.wineId;
         // Your share changed: the cellar and your Purchases log follow (dated with the order).

@@ -7,7 +7,7 @@ import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../grou
 import { openBottle, undoOpen } from "../history";
 import { newestOpenings, noteFor } from "../historymodel";
 import { todayIso } from "../notesmodel";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, isActive, LOCATIONS, placeName, type Location } from "../locations";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, FoldCard, Modal, ScoreBadge, Stepper, TypeDot, typeColour, useToast } from "../ui";
@@ -226,8 +226,8 @@ export default function WineDetail({ id }: { id: string }) {
       const openId = res.opening?.openId ?? null;
       toast({
         text: res.logError
-          ? `Opened a bottle from ${l}, but it couldn't be added to the bottle history: ${describeError(res.logError)}`
-          : `Opened a bottle from ${l}${forName ? ` for ${forName}` : ""}. Enjoy!${t.text}`,
+          ? `Opened a bottle from ${placeName(l)}, but it couldn't be added to the bottle history: ${describeError(res.logError)}`
+          : `Opened a bottle from ${placeName(l)}${forName ? ` for ${forName}` : ""}. Enjoy!${t.text}`,
         error: !!res.logError,
         action: {
           label: "Undo",
@@ -324,10 +324,10 @@ export default function WineDetail({ id }: { id: string }) {
         <h2>Bottles</h2>
         {hasLocations ? (
           <div className="bottle-split">
-            {LOCATIONS.map((l) => (
+            {activeLocations().map((l) => (
               <div key={l} className="bottle-loc">
                 <div className="stat-value">{at(l)}</div>
-                <div className="muted">{l}</div>
+                <div className="muted">{placeName(l)}</div>
               </div>
             ))}
           </div>
@@ -349,7 +349,7 @@ export default function WineDetail({ id }: { id: string }) {
             {sourcesOf(wine).map((s) => (
               <div className="where-row" key={sourceKey(s)}>
                 <a href={spotHref(s.loc, s.spot)}>
-                  {s.loc} ·{" "}
+                  {placeName(s.loc)} ·{" "}
                   {s.loc === "K Cellars" && boxColour(data.layout, s.spot) && (
                     <i className={`paint-dot bx-${boxColour(data.layout, s.spot)}`} title={colourLabel(boxColour(data.layout, s.spot))} aria-hidden="true" />
                   )}{" "}
@@ -384,7 +384,7 @@ export default function WineDetail({ id }: { id: string }) {
           ) : (
             <button className="primary" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("open")}><Icon name="glass" /> Open a bottle</button>
           )}
-          <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => go(`sell/${id}/wine`)}><Icon name="coin" /> Sell</button>
+          {data.prefs.features.selling && <button disabled={!hasLocations || busy || stocked.length === 0} onClick={() => go(`sell/${id}/wine`)}><Icon name="coin" /> Sell</button>}
           <div className="more-wrap">
             <button aria-expanded={more} aria-haspopup="menu" onClick={() => setMore((m) => !m)}>⋯ More</button>
             {more && (
@@ -392,7 +392,7 @@ export default function WineDetail({ id }: { id: string }) {
                 <button role="menuitem" disabled={busy} onClick={() => go(`purchase/wine/${id}`)}>＋ Add bottles</button>
                 <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("adjust")}>± Adjust count</button>
                 <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}><Icon name="move" /> Move</button>
-                <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}><Icon name="lock" /> Reserve</button>
+                {data.prefs.features.reserving && <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}><Icon name="lock" /> Reserve</button>}
                 <button role="menuitem" onClick={() => go(`edit/${id}`)}><Icon name="edit" /> Edit details</button>
               </div>
             )}
@@ -576,7 +576,7 @@ export default function WineDetail({ id }: { id: string }) {
                 spot = await resolveSpot(chosen);
                 return adjustBottles(itemId, id, { [l]: n }, { [l]: { to: spot } });
               },
-              `Found ${bottles(n)} at ${l}.`,
+              `Found ${bottles(n)} at ${placeName(l)}.`,
               () => adjustBottles(itemId, id, { [l]: -n }, { [l]: { from: spot } }),
             );
           }}
@@ -614,7 +614,7 @@ export default function WineDetail({ id }: { id: string }) {
                 }, () => {});
                 return w;
               },
-              `Marked as arrived at ${l}.`,
+              `Marked as arrived at ${placeName(l)}.`,
               async () => {
                 if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(itemId, ticked));
                 return undoArrived(itemId, before);
@@ -696,12 +696,12 @@ function OpenDialog({
                 setSpot(firstSpot(wine, l));
               }}
             >
-              {l} ({at(l)})
+              {placeName(l)} ({at(l)})
             </button>
           ))}
         </div>
       ) : (
-        <p className="muted">From {from} ({bottles(at(from))})</p>
+        <p className="muted">From {placeName(from)} ({bottles(at(from))})</p>
       )}
       <FromSpot w={wine} loc={from} value={spot} onChange={setSpot} />
       <label className="field">
@@ -750,7 +750,7 @@ function OpenDialog({
           </>
         ) : (
           <button className="primary" disabled={busy} onClick={() => onOpen(from, date, forName ? occ(forName) : occasion, spot, forName ? forId : null)}>
-            {busy ? "Saving…" : <><Icon name="glass" /> {forName ? `Open for ${forName}` : `Open from ${from}`}</>}
+            {busy ? "Saving…" : <><Icon name="glass" /> {forName ? `Open for ${forName}` : `Open from ${placeName(from)}`}</>}
           </button>
         )}
       </div>
@@ -806,9 +806,9 @@ function AdjustDialog({
   return (
     <Modal title="Adjust count" onClose={onClose} top>
       <div className="seg">
-        {LOCATIONS.map((l) => (
+        {activeLocations().map((l) => (
           <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>
-            {l} ({at(l)})
+            {placeName(l)} ({at(l)})
           </button>
         ))}
       </div>
@@ -865,7 +865,7 @@ function AdjustDialog({
 function ArrivedDialog({
   wine, busy, onClose, onSave,
 }: { wine: Wine; busy: boolean; onClose: () => void; onSave: (l: Location, spot: string | null) => void }) {
-  const [loc, setLoc] = useState<Location>((wine.kc ?? 0) > 0 ? "K Cellars" : "Home");
+  const [loc, setLoc] = useState<Location>(isActive("K Cellars") && ((wine.kc ?? 0) > 0 || !isActive("Home")) ? "K Cellars" : "Home");
   const [spot, setSpot] = useState<string | null>(null);
   return (
     <Modal title="Where did the bottles go?" onClose={onClose}>
@@ -880,14 +880,14 @@ function ArrivedDialog({
               setSpot(null);
             }}
           >
-            {l}
+            {placeName(l)}
           </button>
         ))}
       </div>
       <SpotSelect loc={loc} value={spot} onChange={setSpot} />
       <div className="actions">
         <button className="primary" disabled={busy} onClick={() => onSave(loc, spot)}>
-          {busy ? "Saving…" : `✓ Arrived at ${loc}${spot && spot !== NEW_LOOSE ? ` · ${spot}` : ""}`}
+          {busy ? "Saving…" : `✓ Arrived at ${placeName(loc)}${spot && spot !== NEW_LOOSE ? ` · ${spot}` : ""}`}
         </button>
       </div>
     </Modal>

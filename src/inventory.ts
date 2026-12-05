@@ -5,7 +5,7 @@
 import { config } from "./config";
 import { headersOf, recordFrom, toWine, type Cell, type Wine } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
-import { COL_HOME, COL_KC, LOCATION_COLUMN, QTY_FORMULA, type Location } from "./locations";
+import { COL_HOME, COL_KC, LOCATION_COLUMN, placeName, QTY_FORMULA, SPOT_COLUMN, type Location } from "./locations";
 import { appendRow, locateById, nextId, setCells, type Located } from "./tableops";
 import { findQtyIssues, type QtyIssue } from "./bottlecheck";
 import { colLetter } from "./sheet";
@@ -13,11 +13,10 @@ import { changeSpots, formatSpots, parseSpots, putIn, takeFrom, type Placement }
 
 const TABLE = config.tables.inventory;
 
-/** Which boxes / racks hold a location's bottles (see spots.ts). */
-export const SPOT_COLUMN: Record<Location, string> = { "K Cellars": "K Cellars Box", Home: "Home Rack" };
+export { SPOT_COLUMN };
 
 /** Columns the app manages itself; edits never write these directly. */
-const PROTECTED = new Set(["WineID", "Qty", COL_KC, COL_HOME, SPOT_COLUMN["K Cellars"], SPOT_COLUMN.Home]);
+const protectedCols = () => new Set(["WineID", "Qty", COL_KC, COL_HOME, SPOT_COLUMN["K Cellars"], SPOT_COLUMN.Home]);
 
 /** Adds the K Cellars Box / Home Rack columns at the end of Inventory if missing; returns a fresh read. */
 export async function withSpotColumns(wb: Workbook, snap: TableSnapshot): Promise<TableSnapshot> {
@@ -94,7 +93,7 @@ export function adjustBottles(
       const current = count(at.row[at.col(colName)]);
       const next = current + d;
       if (next < 0) {
-        throw new Error(`There ${current === 1 ? "is" : "are"} only ${current} bottle${current === 1 ? "" : "s"} at ${loc}.`);
+        throw new Error(`There ${current === 1 ? "is" : "are"} only ${current} bottle${current === 1 ? "" : "s"} at ${placeName(loc)}.`);
       }
       Object.assign(changes, countCells(at, loc, next, spots[loc]));
     }
@@ -231,7 +230,7 @@ export function updateWine(itemId: string, wineId: string, changes: Record<strin
     const headers = headersOf(snap.values[0]);
     const at = locateById(snap, "WineID", wineId, "Wine");
     // Clearing a column that doesn't exist yet is a no-op.
-    const allowed = Object.fromEntries(Object.entries(changes).filter(([h]) => !PROTECTED.has(h) && headers.includes(h)));
+    const allowed = Object.fromEntries(Object.entries(changes).filter(([h]) => !protectedCols().has(h) && headers.includes(h)));
     await setCells(wb, at, allowed);
     return result(at);
   });

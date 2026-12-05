@@ -4,7 +4,7 @@ import { config } from "../config";
 import { formatPrice, norm, shortName, type Cell, type Wine } from "../data";
 import { findSameWine } from "../dupes";
 import { addWine, receiveBottles } from "../inventory";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, placeName, type Location } from "../locations";
 import { GST_RATE, storedPrice, summarize } from "../purchase";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
@@ -17,6 +17,7 @@ import { logPurchases, purchaseRow } from "../purchases";
 import { groupBottles, planInvoice, type Invoice, type InvoicePlan } from "../invoicemodel";
 import { labelFields, labelReaderOn, matchLabel, type LabelResult } from "../label";
 import PurchasePhotos from "./PurchasePhotos";
+import ReaderOff from "./ReaderOff";
 import { takePurchaseSeed } from "../purchaseseed";
 import type { AppPrefs } from "../prefs";
 
@@ -484,13 +485,13 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
 
       <div className="card-head">
         <h2 className="note-form-title">{shared.group ? "Add a Group Buy" : "Add a purchase"}</h2>
-        {data.groupBuys.length > 0 && <a href={href("groupbuys")}>Group Buys →</a>}
+        {data.prefs.features.groupBuys && data.groupBuys.length > 0 && <a href={href("groupbuys")}>Group Buys →</a>}
       </div>
 
-      {labelReaderOn() && !lines.some((l) => l.state === "saved") && <PurchasePhotos onInvoice={fromInvoice} onBottles={fromBottles} />}
+      {!lines.some((l) => l.state === "saved") && (labelReaderOn() ? <PurchasePhotos onInvoice={fromInvoice} onBottles={fromBottles} /> : <ReaderOff dismissible />)}
       {scan && <InvoiceSummary scan={scan} onClose={() => setScan(null)} />}
 
-      <section className="card note-section">
+      {(data.prefs.features.groupBuys || shared.group) && <section className="card note-section">
         <label className="switch">
           <input
             type="checkbox"
@@ -513,7 +514,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
             </label>
           </>
         )}
-      </section>
+      </section>}
 
       <section className="card note-section">
         <h3>For the whole purchase</h3>
@@ -521,13 +522,15 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
           <input value={shared.source} onChange={(e) => setShared({ ...shared, source: e.target.value })} list="dl-purchase-source" autoComplete="off" />
           <datalist id="dl-purchase-source">{sources.map((s) => <option key={s} value={s} />)}</datalist>
         </Label>
-        <Label text="Bottles go to">
-          <div className="seg">
-            {LOCATIONS.map((l) => (
-              <button key={l} type="button" className={shared.where === l ? "on" : ""} onClick={() => setShared({ ...shared, where: l, spot: null })}>{l}</button>
-            ))}
-          </div>
-        </Label>
+        {activeLocations().length > 1 && (
+          <Label text="Bottles go to">
+            <div className="seg">
+              {activeLocations().map((l) => (
+                <button key={l} type="button" className={shared.where === l ? "on" : ""} onClick={() => setShared({ ...shared, where: l, spot: null })}>{placeName(l)}</button>
+              ))}
+            </div>
+          </Label>
+        )}
         {!shared.nya && <SpotSelect loc={shared.where} value={shared.spot ?? null} onChange={(spot) => setShared({ ...shared, spot })} />}
         <Label text="Bought on">
           <input

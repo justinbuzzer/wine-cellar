@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { shortName, type Wine } from "../data";
 import { moveBottles, type Move } from "../inventory";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, placeName, type Location } from "../locations";
 import { href } from "../router";
 import { saveLayout } from "../settings";
 import {
@@ -38,7 +38,7 @@ export function SpotSelect({
   const cols = columnLetters(l.kcCols);
   return (
     <label className="field spot-select">
-      <span>{loc === "Home" ? "Rack" : "Box"} at {loc}</span>
+      <span>{loc === "Home" ? "Rack" : "Box"} at {placeName(loc)}</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={label}>
         <option value="">Not placed yet</option>
         {loc === "Home" ? (
@@ -277,14 +277,14 @@ export function MoveSheet({
       </div>
       <h3 className="move-to">To</h3>
       <div className="seg">
-        {LOCATIONS.map((l) => (
-          <button key={l} type="button" className={dest.loc === l ? "on" : ""} onClick={() => setDest({ loc: l, spot: null })}>{l}</button>
+        {activeLocations().map((l) => (
+          <button key={l} type="button" className={dest.loc === l ? "on" : ""} onClick={() => setDest({ loc: l, spot: null })}>{placeName(l)}</button>
         ))}
       </div>
       <SpotGrid loc={dest.loc} value={dest.spot} onChange={(spot) => setDest({ ...dest, spot })} />
       {(delta("K Cellars") !== 0 || delta("Home") !== 0) && (
         <p className="muted small">
-          K Cellars {delta("K Cellars") > 0 ? "+" : ""}{delta("K Cellars")} · Home {delta("Home") > 0 ? "+" : ""}{delta("Home")} bottles
+          {placeName("K Cellars")} {delta("K Cellars") > 0 ? "+" : ""}{delta("K Cellars")} · {placeName("Home")} {delta("Home") > 0 ? "+" : ""}{delta("Home")} bottles
         </p>
       )}
       {error && <p className="form-errors">{error}</p>}

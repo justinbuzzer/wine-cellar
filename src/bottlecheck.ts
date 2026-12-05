@@ -34,6 +34,8 @@ export function findQtyIssues(headers: string[], body: Cell[][]): QtyIssue[] {
   if (qi < 0 || ki < 0 || hi < 0) return [];
   const issues: QtyIssue[] = [];
   body.forEach((row, index) => {
+    // A blank row (a new cellar starts with one) has nothing to check.
+    if (row.every((v, i) => i === qi || v === "" || v === null)) return;
     const qty = row[qi];
     const kc = asCount(row[ki]);
     const home = asCount(row[hi]);

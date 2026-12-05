@@ -63,6 +63,22 @@ export default function Notes() {
   const scored =results.filter((t) => t.score !== null);
   const avg = scored.length ? scored.reduce((s, t) => s + (t.score ?? 0), 0) / scored.length : null;
 
+  if (data.tastings.length === 0 && data.drafts.length === 0) {
+    return (
+      <>
+        <NotesModes on="notes" />
+        <section className="card empty-card">
+          <Icon name="pen" className="empty-icon" />
+          <h2>No tasting notes yet</h2>
+          <p className="muted">Write one while the wine's in the glass: what you smell and taste, and a score.</p>
+          <div className="actions">
+            <button className="primary" onClick={() => go("note/new")}><Icon name="pen" /> Write a note</button>
+          </div>
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
       <NotesModes on="notes" />
@@ -348,6 +364,8 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
 
 /** Notes and your blind-tasting results, one switch at the top of each (like the Wine list's). */
 export function NotesModes({ on }: { on: "notes" | "blind" }) {
+  const blindOn = useWorkbook().data.prefs.features.blind;
+  if (!blindOn && on === "notes") return null;
   return (
     <div className="seg list-modes" role="group" aria-label="Notes or blind results">
       <button className={on === "notes" ? "on" : ""} onClick={() => go("notes")}>Notes</button>

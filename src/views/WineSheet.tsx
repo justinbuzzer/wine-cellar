@@ -3,13 +3,13 @@
 // Read-only — editing, opening and selling stay on the Cellar's wine page.
 
 import { Icon } from "../icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { shortName, type Tasting, type Wine } from "../data";
 import { ProducerLogo } from "../logos";
 import { parseNote } from "../notesmodel";
 import { useWorkbook } from "../store";
 import { notesForWine, vintageLabel } from "../winenotes";
-import { LOCATIONS } from "../locations";
+import { LOCATIONS, placeName } from "../locations";
 import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
 import { spotHref } from "./Storage";
@@ -92,16 +92,16 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
               const p = placementOf(wine, loc);
               const icon = <Icon name={loc === "Home" ? "home" : "box"} />;
               // "K Cellars A2 ×2" (a K Cellars box is just a letter and number); home racks are named already.
-              const label = (spot: string) => (loc === "Home" ? spot : `${loc} ${spotName(spot)}`);
-              const tag = (key: string, spot: string | null, title: string, text: string) =>
+              const label = (spot: string) => (loc === "Home" ? spot : `${placeName(loc)} ${spotName(spot)}`);
+              const tag = (key: string, spot: string | null, title: string, text: ReactNode) =>
                 linkWhere ? (
                   <a key={key} className="ws-tag ws-where" href={spotHref(loc, spot)} title={title}>{text}</a>
                 ) : (
                   <span key={key} className="ws-tag ws-where">{text}</span>
                 );
               return [
-                ...p.spots.map((s) => tag(`${loc}-${s.spot}`, s.spot, `Open ${label(s.spot)}`, `${icon} ${label(s.spot)} ×${s.n}`)),
-                ...(p.unplaced > 0 ? [tag(`${loc}-none`, null, `Bottles at ${loc} not in a box or rack yet`, `${icon} ${loc} ×${p.unplaced} not placed`)] : []),
+                ...p.spots.map((s) => tag(`${loc}-${s.spot}`, s.spot, `Open ${label(s.spot)}`, <>{icon} {label(s.spot)} ×{s.n}</>)),
+                ...(p.unplaced > 0 ? [tag(`${loc}-none`, null, `Bottles at ${placeName(loc)} not in a box or rack yet`, <>{icon} {placeName(loc)} ×{p.unplaced} not placed</>)] : []),
               ];
             })
           )}

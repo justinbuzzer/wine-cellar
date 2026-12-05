@@ -2,7 +2,7 @@ import { Icon } from "../icons";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
-import { type Location } from "../locations";
+import { placeName, type Location } from "../locations";
 import { todayIso } from "../notesmodel";
 import { go, href } from "../router";
 import { sellBottles, undoSale } from "../sales";
@@ -464,7 +464,7 @@ function SellLine({
                   className={l === line.from ? "on" : ""}
                   onClick={() => onChange({ from: l, spot: null, bottles: Math.min(line.bottles, Math.max(1, stock(wine, l))) })}
                 >
-                  {l} ({stock(wine, l)})
+                  {placeName(l)} ({stock(wine, l)})
                 </button>
               ))}
             </div>
@@ -534,7 +534,7 @@ export function WinePicker({ exclude, onPick, placeholder = "Add a wine to this 
               <span>
                 <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage}</span>
               </span>
-              <span className="pick-detail cellar">{bottles(w.qty)} · {stockedAt(w).map((l) => `${l} ${stock(w, l)}`).join(" · ")}</span>
+              <span className="pick-detail cellar">{bottles(w.qty)} · {stockedAt(w).map((l) => `${placeName(l)} ${stock(w, l)}`).join(" · ")}</span>
             </button>
           ))}
           {results.length === 0 && <p className="muted small">No wines with bottles in stock match.</p>}

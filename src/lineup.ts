@@ -8,7 +8,7 @@ import { withSession } from "./graph";
 import { toOpening, type Opening } from "./historymodel";
 import { OPENED_SPEC, openingValues } from "./history";
 import { countCells, result } from "./inventory";
-import { COL_HOME, COL_KC, LOCATION_COLUMN, LOCATIONS, type Location } from "./locations";
+import { COL_HOME, COL_KC, LOCATION_COLUMN, LOCATIONS, placeName, type Location } from "./locations";
 import { appendLogs, removeLog, removeLogs } from "./logtable";
 import { addTastingIn } from "./notes";
 import { DRAFT_SPEC, updateDraftIn, type Draft } from "./drafts";
@@ -69,7 +69,7 @@ export function openLineUp(itemId: string, pours: Pour[], date: string, occasion
         const have = count(at.row[at.col(LOCATION_COLUMN[loc])]);
         if (need > have) {
           const w = result(at);
-          throw new Error(`Only ${have} bottle${have === 1 ? "" : "s"} of ${[w.producer, w.name, w.vintage].filter(Boolean).join(" ")} at ${loc}. Reload and try again.`);
+          throw new Error(`Only ${have} bottle${have === 1 ? "" : "s"} of ${[w.producer, w.name, w.vintage].filter(Boolean).join(" ")} at ${placeName(loc)}. Reload and try again.`);
         }
       }
       spots.set(wineId, at);

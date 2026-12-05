@@ -1,3 +1,4 @@
+import { activeLocations, isActive, placeName } from "../locations";
 import { Icon } from "../icons";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { saveBoxName } from "../settings";
@@ -50,15 +51,15 @@ function Overview() {
       </div>
       {none && (
         <section className="card">
-          <p>Set up your K Cellars boxes and Home fridge racks first.</p>
+          <p>Set up your {activeLocations().map((x) => (x === "Home" ? `${placeName(x)} racks` : `${placeName(x)} boxes`)).join(" and ")} first.</p>
           <button className="primary" onClick={() => go("settings/layout")}>Open Settings</button>
         </section>
       )}
 
-      {isSetUp(l, "K Cellars") && (
+      {isActive("K Cellars") && isSetUp(l, "K Cellars") && (
         <section className="card">
           <div className="card-head">
-            <h2>K Cellars</h2>
+            <h2>{placeName("K Cellars")}</h2>
             <span className="muted small">{bottles([...kc.bySpot.values()].reduce((a, b) => a + b, 0))} in boxes</span>
           </div>
           {hasGrid(l) && (
@@ -91,10 +92,10 @@ function Overview() {
         </section>
       )}
 
-      {isSetUp(l, "Home") && (
+      {isActive("Home") && isSetUp(l, "Home") && (
         <section className="card">
           <div className="card-head">
-            <h2>Home fridge</h2>
+            <h2>{placeName("Home")}</h2>
             <span className="muted small">{bottles([...home.bySpot.values()].reduce((a, b) => a + b, 0))} on racks</span>
           </div>
           <div className="spot-racks">
@@ -155,7 +156,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
   const [adding, setAdding] = useState(false);
   const hold = useLongPress();
   const total = here.reduce((s, x) => s + x.n, 0);
-  const title = `${loc} · ${spotName(spot)}`;
+  const title = `${placeName(loc)} · ${spotName(spot)}`;
   const st = useStocktake();
   /** Count this box: joins a stocktake under way, or starts one for it. */
   const count = (s: string) => {
@@ -247,7 +248,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
                   <div className="st-meta">
                     {n === countAt(w, loc) && placementOf(w, loc).spots.length <= 1 && elsewhere.length === 0
                       ? n === 1 ? "only bottle" : `all ${n} here`
-                      : `${n} here${elsewhere.length ? ` · also ${elsewhere.map((s) => `${sourceLabel(s).replace(`${loc} · `, "")} (${s.n})`).join(", ")}` : ""}`}
+                      : `${n} here${elsewhere.length ? ` · also ${elsewhere.map((s) => `${sourceLabel(s).replace(`${placeName(loc)} · `, "")} (${s.n})`).join(", ")}` : ""}`}
                   </div>
                 </div>
                 <b className="spot-n">{n}</b>

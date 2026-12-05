@@ -25,6 +25,9 @@ export const config = {
     ? "/Documents/Wine Knowledge Bank v3 TEST.xlsx"
     : "/Documents/Wine Knowledge Bank v3.xlsx",
 
+  /** Where "Start a new cellar" makes a friend's workbook (a new name if one is already there). */
+  newCellarPath: isDev ? "/Documents/Wine Cellar TEST.xlsx" : "/Documents/Wine Cellar.xlsx",
+
   /** Producer logos, one picture per producer, named after the producer (e.g. "Torbreck.png"). */
   logoFolder: isDev ? "/Documents/Wine Cellar Logos TEST" : "/Documents/Wine Cellar Logos",
 
@@ -72,3 +75,8 @@ export const config = {
    */
   labelReaderUrl: "https://wine-label-reader.wine-label-reader.workers.dev" as string,
 } as const;
+
+/** Prices follow the workbook's Currency setting (set while the app renders). */
+export function setCurrency(code: string): void {
+  (config as { currency: string }).currency = code || "SGD";
+}

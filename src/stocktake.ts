@@ -20,7 +20,7 @@ import { OPENED_SPEC } from "./history";
 import { countCells, SPOT_COLUMN, withSpotColumns } from "./inventory";
 import { clearBox, recordBox, type BoxCheck } from "./boxcount";
 import { changeSpots, type Layout } from "./spots";
-import { LOCATION_COLUMN, type Location } from "./locations";
+import { LOCATION_COLUMN, placeName, type Location } from "./locations";
 import { appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { excelSerial } from "./notesmodel";
 import { SOLD_SPEC } from "./sales";
@@ -408,7 +408,7 @@ export function applyPlan(file: string, st: Stocktake, plan: Plan, onStep: (text
         const now = n(at.row[at.col(col)]);
         if (now === target) continue; // already done
         if (now !== (p.before[loc] ?? 0)) {
-          skipped.push(`${p.label} at ${loc}: now ${now}, expected ${p.before[loc] ?? 0}; left as it is`);
+          skipped.push(`${p.label} at ${placeName(loc)}: now ${now}, expected ${p.before[loc] ?? 0}; left as it is`);
           continue;
         }
         // Boxes/racks follow along: missing bottles come off the not-placed ones first.
@@ -540,7 +540,7 @@ export function undoStocktake(file: string, id: string): Promise<UndoResult> {
         const before = n(r["Before"]);
         if (after !== before) {
           if (now === after) Object.assign(changes, countCells(at, loc, before));
-          else skipped.push(`${label} at ${loc}: changed since (now ${now}); left as it is`);
+          else skipped.push(`${label} at ${placeName(loc)}: changed since (now ${now}); left as it is`);
         }
       }
       if (str(r["Reason"]).includes("Arrived") && at.headers.includes("Status") && str(at.row[at.col("Status")]) === "") changes["Status"] = "NYA";

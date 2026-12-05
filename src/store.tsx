@@ -2,10 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { msal, OfflineError } from "./auth";
 import { isOfflineError, loadSnapshot, requestPersistentStorage, saveSnapshot } from "./offline";
 import { setSyncView } from "./syncstatus";
-import { config } from "./config";
+import { config, setCurrency } from "./config";
 import {
   checkSchema,
-  INVENTORY_COLUMNS,
+  inventoryColumns,
+  hasContent,
   TASTING_COLUMNS,
   toTable,
   toTasting,
@@ -16,7 +17,7 @@ import {
   type Wine,
 } from "./data";
 import { findWorkbook, GraphError, searchWorkbooks, storeItemId, timed, Workbook, type DriveItem } from "./graph";
-import { COL_HOME, COL_KC } from "./locations";
+import { COL_HOME, COL_KC, setColumns, setPlaces, usesNeutralColumns } from "./locations";
 import { findQtyIssues, type QtyIssue } from "./bottlecheck";
 import { readHistory } from "./history";
 import { toOpening, type Opening } from "./historymodel";
@@ -25,8 +26,10 @@ import { toSale, type Sale } from "./salesmodel";
 import { readDrafts, toDraft, type Draft } from "./drafts";
 import { readSettings, SETTINGS_TABLE } from "./settings";
 import { layoutFromRows, type Layout } from "./spots";
-import { prefsFromRows, type AppPrefs } from "./prefs";
+import { fullPrefs, prefsFromRows, type AppPrefs } from "./prefs";
 import { setGstRate } from "./purchase";
+import { setFeatures } from "./features";
+import Welcome, { startWelcomeCards } from "./views/Welcome";
 import { setBoxNames } from "./spots";
 import { readGroupBuys } from "./groupbuys";
 import { toGbRow, type GbRow } from "./groupbuymodel";
@@ -50,6 +53,8 @@ export interface WorkbookData {
   totalMs: number;
   /** Inventory has "Qty K Cellars" and "Qty Home" columns. */
   hasLocations: boolean;
+  /** A cellar started in the app: its store columns are "Qty Store" / "Store Box". */
+  neutralCols?: boolean;
   /** Bottles opened (empty until the first one is opened in the app). */
   history: Opening[];
   /** The "Opened" table exists in the workbook. */
@@ -108,6 +113,9 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
   ]);
   const invTable = toTable(inv.value.values);
   const tasTable = toTable(tas.value.values);
+  // Before any wine is read: which columns hold the wine store's bottles.
+  const neutralCols = usesNeutralColumns(invTable.headers);
+  setColumns(neutralCols);
   const rowsOf = (snap: { values: Cell[][] } | null) =>
     snap ? toTable(snap.values).rows.filter((r) => Object.values(r).some((v) => v !== null)) : [];
   return {
@@ -123,9 +131,10 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
     saleLists: rowsOf(forSale.value).map(toSlRow).filter((r) => r.rowId && r.listId),
     reserved: rowsOf(held.value).map(toRsRow).filter((r) => r.rowId && r.tastingId),
     file,
-    wines: invTable.rows.map(toWine),
-    tastings: tasTable.rows.map(toTasting),
-    invSchema: checkSchema(invTable.headers, INVENTORY_COLUMNS),
+    wines: invTable.rows.filter(hasContent).map(toWine),
+    tastings: tasTable.rows.filter(hasContent).map(toTasting),
+    invSchema: checkSchema(invTable.headers, inventoryColumns()),
+    neutralCols,
     tasSchema: checkSchema(tasTable.headers, TASTING_COLUMNS),
     lists: Object.fromEntries(config.lists.map((n, i) => [n, lists[i].value])),
     timings: [
@@ -254,7 +263,9 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
   const search = useCallback(async () => {
     setPhase({ kind: "notFound", results: null });
     try {
-      setPhase({ kind: "notFound", results: await searchWorkbooks(config.workbookSearchText) });
+      // Yours ("Wine Knowledge Bank…") and ones made by "Start a new cellar" ("Wine Cellar…").
+      const found = (await Promise.all([config.workbookSearchText, "Wine Cellar"].map((t) => searchWorkbooks(t)))).flat();
+      setPhase({ kind: "notFound", results: found.filter((f, i) => found.findIndex((x) => x.id === f.id) === i) });
     } catch (e) {
       setPhase({ kind: "error", message: describeError(e) });
     }
@@ -300,7 +311,7 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (snap && Array.isArray(snap.data?.wines)) {
         cachedAt.current = snap.savedAt;
-        setPhase({ kind: "loaded", data: snap.data });
+        setPhase({ kind: "loaded", data: { ...snap.data, prefs: fullPrefs(snap.data.prefs) } });
         void refresh();
       } else {
         void find();
@@ -312,13 +323,25 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
   }, [key, find, refresh]);
 
   // Box names shown on every label follow the layout (set while rendering, so labels are never a step behind).
-  if (phase.kind === "loaded") setBoxNames(phase.data.layout?.names);
+  if (phase.kind === "loaded") {
+    setBoxNames(phase.data.layout?.names);
+    // Place names, which places are in use, the currency and the store's columns follow the workbook too.
+    setColumns(!!phase.data.neutralCols);
+    setPlaces(phase.data.prefs);
+    setCurrency(phase.data.prefs.currency);
+  }
 
   // GST used across the app follows the workbook's setting.
   const gst = phase.kind === "loaded" ? phase.data.prefs?.gstRate : undefined;
   useEffect(() => {
     if (typeof gst === "number") setGstRate(gst);
   }, [gst]);
+
+  // Extras switched off in Settings leave the tab bar too.
+  const features = phase.kind === "loaded" ? JSON.stringify(phase.data.prefs.features) : null;
+  useEffect(() => {
+    if (features) setFeatures(JSON.parse(features));
+  }, [features]);
 
   // Keep the offline copy up to date with what's on screen (only fresh data).
   useEffect(() => {
@@ -361,29 +384,14 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
   }
   if (phase.kind === "notFound") {
     return (
-      <section className="card">
-        <h2>Workbook not found</h2>
-        <p>
-          It isn't at <code>{config.defaultWorkbookPath}</code>. Pick it from the files below.
-        </p>
-        {phase.results === null && <p className="muted">Searching OneDrive…</p>}
-        {phase.results?.length === 0 && <p>No matching .xlsx files found.</p>}
-        <ul className="picklist">
-          {phase.results?.map((f) => (
-            <li key={f.id}>
-              <button
-                onClick={() => {
-                  storeItemId(f.id);
-                  void open(f);
-                }}
-              >
-                <strong>{f.name}</strong>
-                <span className="muted">{f.parentReference?.path?.replace("/drive/root:", "") || "/"}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Welcome
+        results={phase.results}
+        onOpen={(f, made) => {
+          storeItemId(f.id);
+          if (made) startWelcomeCards();
+          void open(f);
+        }}
+      />
     );
   }
 

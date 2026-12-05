@@ -2,7 +2,7 @@ import { Icon, type IconName } from "../icons";
 import { useEffect, useMemo, useState } from "react";
 import { config } from "../config";
 import { formatPrice } from "../data";
-import { LOCATIONS, type Location } from "../locations";
+import { activeLocations, placeName, type Location } from "../locations";
 import { useLogos } from "../logos";
 import { producerGroups } from "../producers";
 import { todayIso } from "../notesmodel";
@@ -69,7 +69,7 @@ function ToDo() {
   if (onTheWay) items.push({ icon: "box", text: `${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`, go: "Arrivals", to: "arrivals" });
 
   // The next tasting within two weeks that still has bottles to fetch.
-  const next = reservations(data.reserved)
+  const next = !data.prefs.features.reserving ? undefined : reservations(data.reserved)
     .filter((t) => !t.past && t.date && t.date >= today && t.held > 0 && daysUntil(t.date, today) <= 14)
     .sort((x, y) => (x.date ?? "").localeCompare(y.date ?? ""))[0];
   if (next) {
@@ -87,7 +87,9 @@ function ToDo() {
 
   const every = data.prefs?.stocktakeMonths ?? 0;
   const since = last ? monthsBetween(last, todayIso()) : null;
-  if (st) {
+  if (!data.prefs.features.stocktake) {
+    // Stocktakes are switched off.
+  } else if (st) {
     const counted = Object.keys(st.counts).length;
     items.push({ icon: "clipboard", text: `Stocktake under way · ${counted} wine${counted === 1 ? "" : "s"} counted`, go: "Carry on", to: "stocktake" });
   } else if (every > 0 && since !== null && since >= every) {
@@ -124,28 +126,47 @@ export default function Overview() {
   const n = useMemo(() => noteStats(data.tastings, today), [data.tastings, today]);
   const year = today.slice(0, 4);
 
-  const where: Bar[] = LOCATIONS.map((l) => ({ key: l, label: l, value: l === "Home" ? c.home : c.kc }));
+  const where: Bar[] = activeLocations().map((l) => ({ key: l, label: placeName(l), value: l === "Home" ? c.home : c.kc }));
   if (c.nyaBottles) where.push({ key: "nya", label: "Not yet arrived", value: c.nyaBottles });
   const types = c.byType.map((b) => ({ ...b, label: typeLabel(b.key === "Other" ? null : b.key) }));
   const mostVintage = [...c.byVintage].sort((a, b) => b.value - a.value)[0];
 
+  const tiles = (
+    <div className="stats">
+      <Tile label="Bottles" value={c.bottles.toLocaleString()} sub={`${c.wines.toLocaleString()} wines`} />
+      <Tile
+        label="Cellar value"
+        value={money(c.value)}
+        sub={c.bottlesWithoutPrice ? `${c.bottlesWithoutPrice} bottles have no price` : "at purchase price"}
+      />
+      <Tile label={`Opened in ${year}`} value={String(d.thisYear)} sub={`${d.lastYear} last year`} />
+      <Tile
+        label="Tasting notes"
+        value={n.notes.toLocaleString()}
+        sub={n.average !== null ? `average score ${n.average}` : undefined}
+      />
+    </div>
+  );
+
+  // A new cellar: the tiles and what to do, not a page of empty charts.
+  if (!data.wines.some((w) => w.wineId) && data.tastings.length === 0) {
+    return (
+      <>
+        {tiles}
+        <section className="card empty-card">
+          <h2>Nothing to sum up yet</h2>
+          <p className="muted">This fills in as you add wines and write notes: what you have, what you've opened, your best scores.</p>
+          <div className="actions">
+            <button className="primary" onClick={() => go("purchase")}>＋ Add wines</button>
+          </div>
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="stats">
-        <Tile label="Bottles" value={c.bottles.toLocaleString()} sub={`${c.wines.toLocaleString()} wines`} />
-        <Tile
-          label="Cellar value"
-          value={money(c.value)}
-          sub={c.bottlesWithoutPrice ? `${c.bottlesWithoutPrice} bottles have no price` : "at purchase price"}
-        />
-        <Tile label={`Opened in ${year}`} value={String(d.thisYear)} sub={`${d.lastYear} last year`} />
-        <Tile
-          label="Tasting notes"
-          value={n.notes.toLocaleString()}
-          sub={n.average !== null ? `average score ${n.average}` : undefined}
-        />
-      </div>
-
+      {tiles}
       <CellarRing bars={types} />
       <ToDo />
 
@@ -200,7 +221,7 @@ export default function Overview() {
             )}
           </FoldCard>
           <PurchasedCard today={today} />
-          <SalesCard today={today} />
+          {data.prefs.features.selling && <SalesCard today={today} />}
         </div>
 
         <NotesCard n={n} year={year} />
