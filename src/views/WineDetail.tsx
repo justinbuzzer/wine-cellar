@@ -1,5 +1,5 @@
 import { Icon } from "../icons";
-import { useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Tasting, type Wine } from "../data";
 import { adjustBottles, markArrived, undoArrived } from "../inventory";
@@ -27,6 +27,35 @@ import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../rese
 import { notesForWine, relatedNotes, vintageLabel } from "../winenotes";
 
 type Dialog = null | "open" | "adjust" | "arrived" | "reserve";
+
+/** The wine's remarks under the vintage: up to four lines, then More to read the rest. */
+function HeroRemarks({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const p = ref.current;
+    if (!p) return;
+    // Only measured while folded: that's when the text can run past four lines.
+    const check = () => {
+      if (!p.classList.contains("open")) setLong(p.scrollHeight > p.clientHeight + 1);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(p);
+    return () => ro.disconnect();
+  }, [text]);
+  return (
+    <div className="wd-remarks">
+      <p ref={ref} className={open ? "open" : undefined}>{text}</p>
+      {(long || open) && (
+        <button type="button" className="link wd-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? "Less ▴" : "More ▾"}
+        </button>
+      )}
+    </div>
+  );
+}
 
 const money = (n: number | null) => formatPrice(n === null ? null : Math.round(n * 100) / 100, config.currency);
 
@@ -273,6 +302,7 @@ export default function WineDetail({ id }: { id: string }) {
           )}
         </div>
         {wine.status === "NYA" && <span className="badge">Not yet arrived</span>}
+        {wine.remarks && <HeroRemarks key={id} text={wine.remarks} />}
       </section>
 
       {logoOpen && wine.producer && (
@@ -398,7 +428,6 @@ export default function WineDetail({ id }: { id: string }) {
           <Fact label="Price" value={formatPrice(wine.price, config.currency)} />
           <Fact label="Source" value={wine.source} />
           <Fact label="Year purchased" value={wine.yearPurchased} />
-          <Fact label="Remarks" value={wine.remarks} />
           <Fact label="Wine ID" value={wine.wineId} />
         </dl>
       </FoldCard>

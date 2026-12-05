@@ -1530,6 +1530,11 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 .wd-hero-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 .wd-vintage { font-weight: 700; font-size: 2.7rem; line-height: 0.9; }
 .wd-best { margin-left: auto; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+/* The wine's remarks under the vintage: four lines, then More. */
+.wd-remarks { margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent); }
+.wd-remarks p { margin: 0; font-size: 0.9rem; line-height: 1.45; color: color-mix(in srgb, var(--text) 85%, var(--muted)); white-space: pre-line; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.wd-remarks p.open { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.wd-more { margin-top: 4px; font-size: 0.85rem; }
 
 /* Scores as round badges, gold from 95. */
 .score-badge { display: inline-grid; place-items: center; flex: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; font-size: 0.95rem; font-weight: 800; background: var(--chip); color: var(--text); line-height: 1; }
