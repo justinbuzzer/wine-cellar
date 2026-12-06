@@ -15,7 +15,7 @@ import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
   type Layout, spotName, BOX_COLOURS, boxColour, colourLabel, type BoxColour,
 } from "../spots";
-import { describeError, useWorkbook } from "../store";
+import { describeError, useSyncInfo, useWorkbook } from "../store";
 import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
@@ -484,7 +484,8 @@ function FriendsCard() {
 
 /** Who's signed in, which workbook, when it last synced; refresh, start afresh, install, sign out. */
 function AccountCard() {
-  const { data, syncedAt, syncing, refresh, changeFile } = useWorkbook();
+  const { data, refresh, changeFile } = useWorkbook();
+  const { syncedAt, syncing } = useSyncInfo();
   const account = msal.getActiveAccount();
   const isTest = /test/i.test(data.file.name);
   const when = (t: number) => new Date(t).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

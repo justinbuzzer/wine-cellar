@@ -15,7 +15,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(["./", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", ...PRECACHE]))
+      .then((c) =>
+        c.addAll(
+          ["./", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", ...PRECACHE].map((f) => new Request(f, { cache: "reload" })),
+        ),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -46,7 +50,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   event.respondWith(
-    caches.match(req).then(
+    // ignoreVary: the files are named by their contents, so any saved copy is the right one.
+    caches.match(req, { ignoreVary: true }).then(
       (hit) =>
         hit ||
         fetch(req).then((res) => {
@@ -60,13 +65,16 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
-/** The app page: fresh from the network when possible, otherwise the saved copy. */
+/**
+ * The app page opens straight from this version's saved copy, without waiting for
+ * the network. A new version is found by the browser's own check for a new sw.js
+ * (on every visit); it saves its files, takes over, and opens next time.
+ */
 async function page(req) {
+  const saved = await caches.open(CACHE).then((c) => c.match(SHELL, { ignoreVary: true }));
+  if (saved) return saved;
   try {
-    const res = await Promise.race([
-      fetch(req),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000)),
-    ]);
+    const res = await fetch(req);
     if (res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(SHELL, copy));

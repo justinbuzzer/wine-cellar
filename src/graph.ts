@@ -246,6 +246,8 @@ export class Workbook {
   }
 
   private req<T>(method: Method, path: string, body?: unknown): Promise<T> {
+    // Reads go side by side, never in a $batch: Graph runs a batch's Excel reads one
+    // after another (measured: 12–15 s as one batch against 2.3–3.8 s side by side).
     return request<T>(method, `/me/drive/items/${this.itemId}/workbook${path}`, body, this.sessionId);
   }
 

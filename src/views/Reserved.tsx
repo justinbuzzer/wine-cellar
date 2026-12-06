@@ -16,7 +16,7 @@ import { changeReserves, restoreReserved, rowCells } from "../reserves";
 import { go, href } from "../router";
 import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
-import { describeError, useWorkbook } from "../store";
+import { describeError, useSyncInfo, useWorkbook } from "../store";
 import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { TYPE_ORDER, typeLabel } from "../winelist";
 import { ListModes } from "./SaleLists";
@@ -794,7 +794,8 @@ export function cutText(cuts: Cut[], before: RsRow[], wine: Wine): string[] {
  * a few seconds so the change's own Undo can still put things back.
  */
 export function ReserveGuard() {
-  const { data, putReserves, syncedAt, syncing } = useWorkbook();
+  const { data, putReserves } = useWorkbook();
+  const { syncedAt, syncing } = useSyncInfo();
   const toast = useToast();
   const running = useRef(false);
   const failed = useRef("");

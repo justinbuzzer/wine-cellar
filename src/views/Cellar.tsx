@@ -1,5 +1,5 @@
 import { Icon } from "../icons";
-import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
 import { activeLocations, placeName, type Location } from "../locations";
@@ -40,6 +40,31 @@ const DEFAULTS: Filters = {
 
 // Kept outside the component so filters survive visiting a wine and coming back.
 let saved: Filters = DEFAULTS;
+/** A wine card's contents. Memoised: typing, filtering and picking redraw only cards that changed. */
+const CardBody = memo(function CardBody({ w, unplaced, reserved }: { w: Wine; unplaced: number | null; reserved: number; cardKey: string }) {
+  return (
+    <>
+      <ProducerLogo producer={w.producer} type={w.type} />
+      <div className="wc-body">
+        <div className="wc-top">
+          <TypeDot type={w.type} />
+          <span className="wc-producer">{w.producer}</span>
+          <span className="wc-vintage">{w.vintage}</span>
+        </div>
+        <div className="wc-name">{shortName(w)}</div>
+        <div className="wc-meta">{[w.type, w.region, w.location].filter(Boolean).join(" · ")}</div>
+        <div className="wc-bottom">
+          <span className={w.qty > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
+          <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
+        </div>
+        {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
+        {unplaced !== null && <span className="badge">{unplaced} not placed</span>}
+        {reserved > 0 && <span className="badge badge-held"><Icon name="lock" /> {reserved} reserved</span>}
+      </div>
+    </>
+  );
+});
+
 const HOLD_TIP = "wine-cellar.tip.hold";
 
 /** Once: how to pick several wines (the gesture can't be seen). */
@@ -57,10 +82,20 @@ function HoldTip({ selling }: { selling: boolean }) {
 /** The wine you last opened, highlighted when you come back to the list. */
 let lastOpened: string | null = null;
 
+/**
+ * Cards are drawn a screenful or two at a time as you scroll, not all 600 at once:
+ * typing in the search and changing filters stay quick on a phone. How many were
+ * drawn is kept, so coming back from a wine lands in the same place.
+ */
+const FIRST_CARDS = 60;
+const MORE_CARDS = 120;
+let savedCards = FIRST_CARDS;
+
 /** Opens the Cellar with these filters (used by the Overview page's bars). */
 export function showInCellar(p: Partial<Filters>) {
   saved = { ...DEFAULTS, ...p };
   lastOpened = null;
+  savedCards = FIRST_CARDS;
   forgetScroll("cellar");
   go("cellar");
 }
@@ -134,8 +169,9 @@ export default function Cellar() {
   const vintages = useMemo(() => vintageBuckets(data.wines), [data.wines]);
 
   // Every filter except status, so "spent" includes finished wines too.
+  const q = useDeferredValue(f.q);
   const matching = useMemo(() => {
-    const tokens = f.q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const tokens = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return data.wines
       .filter((w) => !f.type || w.type === f.type)
       .filter((w) => !f.vintage || vintageBucket(w.vintage) === f.vintage)
@@ -158,8 +194,32 @@ export default function Cellar() {
           .toLocaleLowerCase();
         return tokens.every((t) => hay.includes(t));
       });
-  }, [data.wines, f, held]);
+    // The search is read through q (deferred), not f.q.
+  }, [data.wines, f.type, f.vintage, f.source, f.country, f.region, f.loc, q, held]);
   const list = useMemo(() => matching.filter((w) => matchesStatus(w, f.status)).sort(SORTS[f.sort]), [matching, f.status, f.sort]);
+
+  // How many cards are drawn: back to the first screenful when the search or filters change.
+  const listKey = JSON.stringify({ ...f, q });
+  const [drawn, setDrawn] = useState(() => {
+    const at = lastOpened ? list.findIndex((w) => w.wineId === lastOpened) : -1;
+    return { key: listKey, n: Math.max(savedCards, at + 20) };
+  });
+  const cards = drawn.key === listKey ? drawn.n : FIRST_CARDS;
+  useEffect(() => {
+    savedCards = cards;
+  }, [cards]);
+  const more = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = more.current;
+    if (!el) return;
+    const io = new IntersectionObserver((seen) => {
+      if (seen.some((s) => s.isIntersecting)) setDrawn({ key: listKey, n: cards + MORE_CARDS });
+    }, { rootMargin: "1500px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [listKey, cards, list.length]);
+  /** What a card's text depends on besides its wine. */
+  const cardKey = `${placeName("K Cellars")}|${placeName("Home")}|${config.currency}`;
   const spent = useMemo(
     () => (f.source ? spendOn(matching, data.history, data.sales) : null),
     [f.source, matching, data.history, data.sales],
@@ -344,28 +404,15 @@ export default function Cellar() {
         <>
         {list.length > 1 && <HoldTip selling={data.prefs.features.selling} />}
         <div className="wine-grid">
-          {list.map((w) => {
+          {list.slice(0, cards).map((w) => {
             const id = w.wineId ?? "";
             const body = (
-              <>
-                <ProducerLogo producer={w.producer} type={w.type} />
-                <div className="wc-body">
-                  <div className="wc-top">
-                    <TypeDot type={w.type} />
-                    <span className="wc-producer">{w.producer}</span>
-                    <span className="wc-vintage">{w.vintage}</span>
-                  </div>
-                  <div className="wc-name">{shortName(w)}</div>
-                  <div className="wc-meta">{[w.type, w.region, w.location].filter(Boolean).join(" · ")}</div>
-                  <div className="wc-bottom">
-                    <span className={w.qty > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
-                    <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
-                  </div>
-                  {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
-                  {f.loc.startsWith("unplaced") && <span className="badge">{unplacedIn(w)} not placed</span>}
-                  {reservedOf(w, held.get(id)) > 0 && <span className="badge badge-held"><Icon name="lock" /> {reservedOf(w, held.get(id))} reserved</span>}
-                </div>
-              </>
+              <CardBody
+                w={w}
+                unplaced={f.loc.startsWith("unplaced") ? unplacedIn(w) : null}
+                reserved={reservedOf(w, held.get(id))}
+                cardKey={cardKey}
+              />
             );
             if (picked) {
               const can = sellable(w);
@@ -403,6 +450,7 @@ export default function Cellar() {
             );
           })}
         </div>
+        {list.length > cards && <div ref={more} className="more-cards" aria-hidden="true" />}
         </>
       )}
 

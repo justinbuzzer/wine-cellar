@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { msal, OfflineError } from "./auth";
 import { isOfflineError, loadSnapshot, requestPersistentStorage, saveSnapshot } from "./offline";
 import { setSyncView } from "./syncstatus";
@@ -16,7 +16,7 @@ import {
   type Tasting,
   type Wine,
 } from "./data";
-import { findWorkbook, GraphError, searchWorkbooks, storeItemId, timed, Workbook, type DriveItem } from "./graph";
+import { findWorkbook, getStoredItemId, GraphError, searchWorkbooks, storeItemId, timed, Workbook, type DriveItem } from "./graph";
 import { COL_HOME, COL_KC, setColumns, setPlaces, usesNeutralColumns } from "./locations";
 import { findQtyIssues, type QtyIssue } from "./bottlecheck";
 import { readHistory } from "./history";
@@ -172,10 +172,6 @@ interface Store {
   removeDraft(draftId: string): void;
   putLayout(l: Layout): void;
   putPrefs(p: AppPrefs): void;
-  /** When the workbook was last read from OneDrive (null: showing this device's saved copy). */
-  syncedAt: number | null;
-  /** Reading the workbook again now. */
-  syncing: boolean;
   /** Re-read the workbook from OneDrive in the background. */
   refresh(): Promise<void>;
   /** Replace the group buy rows after a write (writes return them all). */
@@ -195,6 +191,31 @@ export function useWorkbook(): Store {
   const s = useContext(StoreContext);
   if (!s) throw new Error("useWorkbook outside WorkbookGate");
   return s;
+}
+
+export interface SyncInfo {
+  /** When the workbook was last read from OneDrive (null: showing this device's saved copy). */
+  syncedAt: number | null;
+  /** Reading the workbook again now. */
+  syncing: boolean;
+}
+
+// Kept apart from the data, so "Updating…" coming and going doesn't redraw every screen.
+const SyncContext = createContext<SyncInfo>({ syncedAt: null, syncing: false });
+export const useSyncInfo = (): SyncInfo => useContext(SyncContext);
+
+/** Items that didn't change keep their old objects, so screens redraw only what did. */
+function keepUnchanged<T>(before: T[] | undefined, after: T[], id: (x: T) => string | null): T[] {
+  if (!before) return after;
+  const old = new Map(before.map((x) => [id(x) ?? "", x] as const));
+  let same = before.length === after.length;
+  const out = after.map((x, i) => {
+    const o = old.get(id(x) ?? "");
+    const keep = o !== undefined && JSON.stringify(o) === JSON.stringify(x);
+    if (!keep || before[i] !== o) same = false;
+    return keep ? o : x;
+  });
+  return same ? before : out;
 }
 
 type Phase =
@@ -287,10 +308,18 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     const savedAt = cachedAt.current ?? Date.now();
     setSync({ state: "updating", savedAt });
     try {
-      const file = await findWorkbook();
+      const shown = shownRef.current;
+      const known = shown?.file && shown.file.id === getStoredItemId() ? shown.file : null;
+      // The file is looked up (in case it was moved or renamed) while it's read, not first.
+      const [file, early] = await Promise.all([findWorkbook(), known ? loadWorkbook(known).catch(() => null) : Promise.resolve(null)]);
       if (!file) return void search();
-      const before = shownRef.current?.wines;
-      const fresh = await loadWorkbook(file);
+      const before = shown?.wines;
+      const read = early && file.id === known?.id ? { ...early, file } : await loadWorkbook(file);
+      const fresh = {
+        ...read,
+        wines: keepUnchanged(before, read.wines, (w) => w.wineId),
+        tastings: keepUnchanged(shown?.tastings, read.tastings, (t) => t.tastingId),
+      };
       setPhase({ kind: "loaded", data: fresh });
       setSync({ state: "fresh", changed: changedWines(before, fresh.wines), at: Date.now() });
       setSyncedAt(Date.now());
@@ -311,7 +340,9 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (snap && Array.isArray(snap.data?.wines)) {
         cachedAt.current = snap.savedAt;
-        setPhase({ kind: "loaded", data: { ...snap.data, prefs: fullPrefs(snap.data.prefs) } });
+        const saved = { ...snap.data, prefs: fullPrefs(snap.data.prefs) };
+        setPhase({ kind: "loaded", data: saved });
+        shownRef.current = saved; // so the refresh knows the file now, before the screen draws it
         void refresh();
       } else {
         void find();
@@ -395,8 +426,33 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     );
   }
 
-  const data = phase.data;
-  const store: Store = {
+  refreshRef.current = refresh;
+  return (
+    <StoreValue data={phase.data} setPhase={setPhase} refresh={refresh} search={search} syncedAt={syncedAt} syncing={sync.state === "updating"}>
+      {children}
+    </StoreValue>
+  );
+}
+
+/** The data's context, rebuilt only when the data changes; "Updating…" and the last sync time go in their own. */
+function StoreValue({
+  data,
+  setPhase,
+  refresh,
+  search,
+  syncedAt,
+  syncing,
+  children,
+}: {
+  data: WorkbookData;
+  setPhase: React.Dispatch<React.SetStateAction<Phase>>;
+  refresh: () => Promise<void>;
+  search: () => Promise<void>;
+  syncedAt: number | null;
+  syncing: boolean;
+  children: ReactNode;
+}) {
+  const store = useMemo((): Store => ({
     data,
     reload: async () => {
       const fresh = await loadWorkbook(data.file);
@@ -448,8 +504,6 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       ),
     putLayout: (l) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, layout: l } })),
     putPrefs: (pr) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, prefs: pr } })),
-    syncedAt,
-    syncing: sync.state === "updating",
     refresh,
     putGroupBuys: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, groupBuys: rows } })),
     putPurchases: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, purchases: rows } })),
@@ -459,11 +513,11 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       storeItemId(null);
       void search();
     },
-  };
-  refreshRef.current = refresh;
+  }), [data, setPhase, refresh, search]);
+  const sync = useMemo(() => ({ syncedAt, syncing }), [syncedAt, syncing]);
   return (
     <StoreContext.Provider value={store}>
-      {children}
+      <SyncContext.Provider value={sync}>{children}</SyncContext.Provider>
     </StoreContext.Provider>
   );
 }

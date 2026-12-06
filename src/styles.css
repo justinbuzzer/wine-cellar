@@ -1642,3 +1642,6 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 .reader-off-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .reader-off-id code { user-select: all; font-size: 0.85rem; padding: 4px 8px; border-radius: 6px; background: color-mix(in srgb, var(--text) 6%, transparent); word-break: break-all; }
 .reader-off.plain { border-top: 1px solid var(--border); padding: 10px 0 4px; }
+
+/* Where the Cellar draws its next cards (just below the last one drawn) */
+.more-cards { height: 1px; }
