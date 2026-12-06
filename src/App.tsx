@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import type { AccountInfo } from "@azure/msal-browser";
 import { isAllowed, signIn, signOut } from "./auth";
 import { config } from "./config";
@@ -6,36 +6,55 @@ import { href, useRoute } from "./router";
 import { useWorkbook, WorkbookGate } from "./store";
 import { BackToTop, ToastProvider, useToast } from "./ui";
 import Cellar from "./views/Cellar";
-import Diagnostics from "./views/Diagnostics";
-import Help from "./views/Help";
 import { probeReader, useReaderBlockedId } from "./label";
 import WineDetail from "./views/WineDetail";
-import WineForm from "./views/WineForm";
 import SaleLists from "./views/SaleLists";
 import Reserved, { ReserveGuard } from "./views/Reserved";
 import { WelcomeCards } from "./views/Welcome";
 import WineList from "./views/WineList";
-import PurchaseForm from "./views/PurchaseForm";
 import SellForm from "./views/SellForm";
-import NoteForm from "./views/NoteForm";
 import NoteView from "./views/NoteView";
-import NoteCompare from "./views/NoteCompare";
 import Notes from "./views/Notes";
 import Overview from "./views/Overview";
-import History from "./views/History";
-import Producers from "./views/Producers";
-import Sales from "./views/Sales";
-import Stocktake from "./views/Stocktake";
-import Settings from "./views/Settings";
 import Storage from "./views/Storage";
-import GroupBuys from "./views/GroupBuys";
 import { useFeatures } from "./features";
-import Blind from "./views/Blind";
-import Arrivals from "./views/Arrivals";
-import OpenBottles from "./views/OpenBottles";
 import { LogoProvider } from "./logos";
 import { BRAND, BrandLogo } from "./brand";
 import { retrySync, useSyncStatus } from "./syncstatus";
+
+/**
+ * A screen loaded the first time it's opened, so opening the app reads less. If its
+ * file has gone (a new version was published while the app was open), the app
+ * reloads once into the new version.
+ */
+function screen<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  return lazy(() =>
+    load().catch((e: unknown) => {
+      const key = "wine-cellar.reloadedForUpdate";
+      if (Date.now() - Number(sessionStorage.getItem(key) ?? 0) > 60_000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        location.reload();
+        return new Promise<never>(() => {});
+      }
+      throw e;
+    }),
+  );
+}
+const Diagnostics = screen(() => import("./views/Diagnostics"));
+const Help = screen(() => import("./views/Help"));
+const WineForm = screen(() => import("./views/WineForm"));
+const PurchaseForm = screen(() => import("./views/PurchaseForm"));
+const NoteForm = screen(() => import("./views/NoteForm"));
+const NoteCompare = screen(() => import("./views/NoteCompare"));
+const History = screen(() => import("./views/History"));
+const Producers = screen(() => import("./views/Producers"));
+const Sales = screen(() => import("./views/Sales"));
+const Stocktake = screen(() => import("./views/Stocktake"));
+const Settings = screen(() => import("./views/Settings"));
+const GroupBuys = screen(() => import("./views/GroupBuys"));
+const Blind = screen(() => import("./views/Blind"));
+const Arrivals = screen(() => import("./views/Arrivals"));
+const OpenBottles = screen(() => import("./views/OpenBottles"));
 
 export default function App({ account }: { account: AccountInfo | null }) {
   if (!account) {
@@ -64,7 +83,9 @@ export default function App({ account }: { account: AccountInfo | null }) {
         <WorkbookGate>
           <LogoProvider>
             <TestBanner />
-            <Routes />
+            <Suspense fallback={null}>
+              <Routes />
+            </Suspense>
             <ReserveGuard />
             <WelcomeCards />
           </LogoProvider>

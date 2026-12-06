@@ -1,5 +1,5 @@
 import { Icon } from "../icons";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Tasting, type Wine } from "../data";
 import { adjustBottles, markArrived, undoArrived } from "../inventory";
@@ -102,7 +102,15 @@ export default function WineDetail({ id }: { id: string }) {
   const held = useHeld().get(id);
 
   const wine = data.wines.find((w) => w.wineId === id);
-  if (!wine) {
+  // This wine's notes and other vintages (the same matching as the Wine list sheet and note pages),
+  // and the producer's other wines. Worked out once per wine, not on every tap: it reads every note.
+  const notes = useMemo(
+    () => (wine ? { ...notesForWine(wine, data.tastings, data.wines), related: relatedNotes(wine, data.tastings, data.wines) } : null),
+    [wine, data.tastings, data.wines],
+  );
+  const opened = useMemo(() => newestOpenings(data.history.filter((o) => o.wineId === id)), [data.history, id]);
+  const sold = useMemo(() => newestSales(data.sales.filter((s) => s.wineId === id)), [data.sales, id]);
+  if (!wine || !notes) {
     return (
       <section className="card">
         <p>Wine {id} wasn't found.</p>
@@ -252,13 +260,7 @@ export default function WineDetail({ id }: { id: string }) {
   };
 
 
-  const opened = newestOpenings(data.history.filter((o) => o.wineId === id));
-  const sold = newestSales(data.sales.filter((s) => s.wineId === id));
-
-  // This wine's notes and other vintages (the same matching as the Wine list sheet and note pages),
-  // and the producer's other wines.
-  const { linked, likely, otherVintages, otherAverage } = notesForWine(wine, data.tastings, data.wines);
-  const related = relatedNotes(wine, data.tastings, data.wines);
+  const { linked, likely, otherVintages, otherAverage, related } = notes;
   const scores = [...linked, ...likely].map((t) => t.score).filter((x): x is number => x !== null);
   const best = scores.length ? { score: Math.max(...scores), of: scores.length } : null;
   const producerNotes = related.sameProducer.reduce((s, g) => s + g.notes.length, 0);

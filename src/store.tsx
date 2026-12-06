@@ -374,12 +374,29 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     if (features) setFeatures(JSON.parse(features));
   }, [features]);
 
-  // Keep the offline copy up to date with what's on screen (only fresh data).
+  // Keep the offline copy up to date with what's on screen (only fresh data). Copying
+  // the whole workbook takes a moment, so it's saved once things settle (several
+  // changes in a row are saved once), or straight away when the app is put away.
   useEffect(() => {
     if (phase.kind !== "loaded" || sync.state !== "fresh") return;
     cachedAt.current = Date.now();
-    void saveSnapshot(key, phase.data);
-    requestPersistentStorage();
+    const data = phase.data;
+    let saved = false;
+    const save = () => {
+      if (saved) return;
+      saved = true;
+      void saveSnapshot(key, data);
+      requestPersistentStorage();
+    };
+    const timer = window.setTimeout(save, 2000);
+    const onHide = () => document.visibilityState === "hidden" && save();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", save);
+    };
   }, [phase, sync.state, key]);
 
   // Showing the saved copy: try again when the connection returns, when the
