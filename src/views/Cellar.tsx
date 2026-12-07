@@ -29,14 +29,135 @@ interface Filters {
   /** A vintage bucket from the Overview ("2015–19", "NV", …). */
   vintage: string;
   source: string;
+  /** A price band per bottle ("50-100", "500-"), "none" for wines with no price, or a range you set ("r:80-150"). */
+  price: string;
   /** A location, bottles there not yet in a box or rack ("unplaced" = anywhere), or reserved / free bottles. */
   loc: "all" | Location | "unplaced" | `unplaced:${Location}` | "reserved" | "free";
   sort: SortKey;
 }
 
 const DEFAULTS: Filters = {
-  q: "", status: "current", type: "", country: "", region: "", vintage: "", source: "", loc: "all", sort: "producer",
+  q: "", status: "current", type: "", country: "", region: "", vintage: "", source: "", price: "", loc: "all", sort: "producer",
 };
+
+/** Price bands grow with currencies whose numbers run bigger, so the bands mean much the same everywhere. */
+const PRICE_SCALE: Record<string, number> = { JPY: 100, CNY: 5, HKD: 5, MYR: 3 };
+
+function priceBands(currency: string): { v: string; label: string }[] {
+  const k = PRICE_SCALE[currency] ?? 1;
+  const s = [50, 100, 200, 500].map((x) => x * k);
+  const p = (n: number) => formatPrice(n, currency);
+  return [
+    { v: `0-${s[0]}`, label: `Under ${p(s[0])}` },
+    ...s.slice(0, -1).map((lo, i) => ({ v: `${lo}-${s[i + 1]}`, label: `${p(lo)}–${p(s[i + 1])}` })),
+    { v: `${s[s.length - 1]}-`, label: `${p(s[s.length - 1])} and up` },
+    { v: "none", label: "No price" },
+  ];
+}
+
+/** Round stops for the price slider, closer together where most wines sit. The last one means "and up". */
+const RANGE_STOPS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 250, 300, 350, 400, 500, 600, 700, 800, 1000];
+const RANGE_TICKS = [0, 50, 100, 200, 1000];
+
+/** A range you set yourself, "r:80-150", both ends included; either end may be left open. */
+function parseRange(v: string): { lo: number | null; hi: number | null } | null {
+  if (!v.startsWith("r:")) return null;
+  const [a = "", b = ""] = v.slice(2).split("-");
+  return { lo: a === "" ? null : Number(a), hi: b === "" ? null : Number(b) };
+}
+const rangeValue = (lo: number | null, hi: number | null) => `r:${lo ?? ""}-${hi ?? ""}`;
+const EMPTY_RANGE = "r:-";
+
+function rangeLabel(lo: number | null, hi: number | null, currency: string): string {
+  const p = (n: number) => formatPrice(n, currency);
+  if (lo !== null && hi !== null) return `${p(lo)}–${p(hi)}`;
+  if (lo !== null) return `${p(lo)} and up`;
+  if (hi !== null) return `Up to ${p(hi)}`;
+  return "Any price";
+}
+
+/** Starting a range from a band keeps that band's prices. */
+function rangeFrom(price: string): string {
+  const m = /^(\d+)-(\d*)$/.exec(price);
+  if (!m) return EMPTY_RANGE;
+  return rangeValue(m[1] === "0" ? null : Number(m[1]), m[2] === "" ? null : Number(m[2]));
+}
+
+/** "S$", "€", "CHF": the currency's sign, for the boxes. */
+const currencySign = (currency: string) => formatPrice(0, currency).replace(/[\d.,\s]/g, "");
+
+const typedPrice = (t: string): number | null => {
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** The range row: two boxes to type exact prices, and a two-handle slider for a rough range. */
+function PriceRange({ lo, hi, currency, onChange }: {
+  lo: number | null; hi: number | null; currency: string; onChange: (lo: number | null, hi: number | null) => void;
+}) {
+  const stops = useMemo(() => RANGE_STOPS.map((x) => x * (PRICE_SCALE[currency] ?? 1)), [currency]);
+  const last = stops.length - 1;
+  // Where a price sits on the slider, between its stops.
+  const at = (v: number | null, open: number) => {
+    if (v === null) return open;
+    if (v >= stops[last]) return last;
+    let i = 0;
+    while (stops[i + 1] <= v) i++;
+    return i + (v - stops[i]) / (stops[i + 1] - stops[i]);
+  };
+  const a = at(lo, 0);
+  const b = at(hi, last);
+  // What's typed, kept as text so "52." or an empty box doesn't jump about.
+  const [loText, setLoText] = useState(lo === null ? "" : String(lo));
+  const [hiText, setHiText] = useState(hi === null ? "" : String(hi));
+  useEffect(() => { if (typedPrice(loText) !== lo) setLoText(lo === null ? "" : String(lo)); }, [lo]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (typedPrice(hiText) !== hi) setHiText(hi === null ? "" : String(hi)); }, [hi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sign = currencySign(currency);
+  const clean = (t: string) => t.replace(/[^\d.]/g, "");
+  return (
+    <div className="price-range">
+      <div className="prange-boxes">
+        <label className="prange-box">
+          <span>{sign}</span>
+          <input inputMode="decimal" placeholder="Any" aria-label="Lowest price" value={loText}
+            onChange={(e) => { const t = clean(e.target.value); setLoText(t); onChange(typedPrice(t), hi); }} />
+        </label>
+        <span className="muted">to</span>
+        <label className="prange-box">
+          <span>{sign}</span>
+          <input inputMode="decimal" placeholder="Any" aria-label="Highest price" value={hiText}
+            onChange={(e) => { const t = clean(e.target.value); setHiText(t); onChange(lo, typedPrice(t)); }} />
+        </label>
+      </div>
+      <div className="prange-slider" style={{ "--a": Math.min(a, b) / last, "--b": b / last } as CSSProperties}>
+        <div className="prange-track"><div className="prange-sel" /></div>
+        {/* When the handles meet, the one that can still move is on top. */}
+        <input type="range" className={a > last / 2 ? "top" : undefined} min={0} max={last} step="any" value={a} aria-label="Lowest price"
+          onChange={(e) => { const i = Math.min(Math.round(Number(e.target.value)), Math.floor(b)); onChange(i === 0 ? null : stops[i], hi); }} />
+        <input type="range" min={0} max={last} step="any" value={b} aria-label="Highest price"
+          onChange={(e) => { const i = Math.max(Math.round(Number(e.target.value)), Math.ceil(a)); onChange(lo, i === last ? null : stops[i]); }} />
+      </div>
+      <div className="prange-ticks" aria-hidden="true">
+        {RANGE_TICKS.map((t) => {
+          const i = RANGE_STOPS.indexOf(t);
+          return <span key={t} style={{ left: `${(i / last) * 100}%` }}>{formatPrice(stops[i], currency)}{i === last ? "+" : ""}</span>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function inPriceBand(price: number | null, band: string): boolean {
+  if (!band) return true;
+  if (band === "none") return price === null;
+  const r = parseRange(band);
+  if (r) {
+    if (r.lo === null && r.hi === null) return true;
+    return price !== null && (r.lo === null || price >= r.lo) && (r.hi === null || price <= r.hi);
+  }
+  const [lo, hi] = band.split("-").map((x) => (x === "" ? Infinity : Number(x)));
+  return price !== null && price >= lo && price < hi;
+}
 
 // Kept outside the component so filters survive visiting a wine and coming back.
 let saved: Filters = DEFAULTS;
@@ -172,12 +293,15 @@ export default function Cellar() {
 
   // Every filter except status, so "spent" includes finished wines too.
   const q = useDeferredValue(f.q);
+  // Deferred too, so dragging the price slider stays smooth.
+  const price = useDeferredValue(f.price);
   const matching = useMemo(() => {
     const tokens = q.toLocaleLowerCase().split(/\s+/).filter(Boolean);
     return data.wines
       .filter((w) => !f.type || w.type === f.type)
       .filter((w) => !f.vintage || vintageBucket(w.vintage) === f.vintage)
       .filter((w) => !f.source || w.source === f.source)
+      .filter((w) => inPriceBand(w.price, price))
       .filter((w) => !f.country || w.country === f.country)
       .filter((w) => !f.region || w.region === f.region)
       .filter((w) => {
@@ -197,7 +321,7 @@ export default function Cellar() {
         return tokens.every((t) => hay.includes(t));
       });
     // The search is read through q (deferred), not f.q.
-  }, [data.wines, f.type, f.vintage, f.source, f.country, f.region, f.loc, q, held]);
+  }, [data.wines, f.type, f.vintage, f.source, price, f.country, f.region, f.loc, q, held]);
   const list = useMemo(() => matching.filter((w) => matchesStatus(w, f.status)).sort(SORTS[f.sort]), [matching, f.status, f.sort]);
 
   // How many cards are drawn: back to the first screenful when the search or filters change.
@@ -235,7 +359,10 @@ export default function Cellar() {
     return s + w.qty;
   }, 0);
   const filtered = JSON.stringify({ ...f, sort: "" }) !== JSON.stringify({ ...DEFAULTS, sort: "" });
-  const activeFilters = (["status", "loc", "type", "country", "region", "vintage", "source"] as const).filter((k) => f[k] !== DEFAULTS[k]).length;
+  const range = parseRange(f.price);
+  // An empty range row isn't a filter yet.
+  const priceOn = f.price !== "" && f.price !== EMPTY_RANGE;
+  const activeFilters = (["status", "loc", "type", "country", "region", "vintage", "source"] as const).filter((k) => f[k] !== DEFAULTS[k]).length + (priceOn ? 1 : 0);
 
   // Press and hold a wine to pick several to sell; unticking the last one ends it.
   const hold = useLongPress();
@@ -371,6 +498,15 @@ export default function Cellar() {
               {sources.map((s) => <option key={s}>{s}</option>)}
             </select>
           </FilterChip>
+          <FilterChip label="Price" on={priceOn}>
+            <select value={f.price} onChange={(e) => update({ price: e.target.value === "r:" ? rangeFrom(f.price) : e.target.value })} aria-label="Price">
+              <option value="">Any price</option>
+              {priceBands(config.currency).map((b) => <option key={b.v} value={b.v}>{b.label}</option>)}
+              {range
+                ? <option value={f.price}>{rangeLabel(range.lo, range.hi, config.currency)}</option>
+                : <option value="r:">Set a range…</option>}
+            </select>
+          </FilterChip>
           <FilterChip>
             <select value={f.sort} onChange={(e) => update({ sort: e.target.value as SortKey })} aria-label="Sort">
               <option value="producer">Sort: Producer</option>
@@ -380,6 +516,10 @@ export default function Cellar() {
               <option value="qty">Sort: Most bottles</option>
             </select>
           </FilterChip>
+          {range && (
+            <PriceRange lo={range.lo} hi={range.hi} currency={config.currency}
+              onChange={(lo, hi) => update({ price: rangeValue(lo, hi) })} />
+          )}
       </FilterHeader>
 
       {spent && (

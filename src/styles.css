@@ -1490,6 +1490,27 @@ h3.set-group:first-of-type { margin-top: 2px; }
 .filters .fchip select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; appearance: none; }
 .fchip:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .fhead-panel .filters input { flex: 0 1 9rem; width: 9rem; height: 2rem; padding: 0 0.8rem; border-radius: 999px; font-size: 0.85rem; }
+/* Cellar: a price range you set, boxes over a two-handle slider */
+.price-range { order: 1; flex: 1 0 100%; padding: 6px 2px 0; }
+.price-range > * { max-width: 30rem; }
+.prange-boxes { display: flex; align-items: center; gap: 8px; }
+.prange-box { flex: 1; display: flex; align-items: center; gap: 4px; height: 2.4rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); font-size: 0.9rem; cursor: text; }
+.prange-box:focus-within { border-color: var(--accent); }
+.fhead-panel .filters .prange-box input { flex: 1; width: 100%; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text); font-size: 16px; font-weight: 600; outline: none; box-shadow: none; }
+.prange-slider { position: relative; height: 34px; margin: 8px 11px 0; }
+.prange-track { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--border); }
+.prange-sel { position: absolute; top: 0; bottom: 0; left: calc(var(--a) * 100%); right: calc((1 - var(--b)) * 100%); border-radius: 2px; background: var(--accent); }
+.fhead-panel .filters .prange-slider input { position: absolute; top: 0; left: -11px; width: calc(100% + 22px); height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; }
+.prange-slider input.top { z-index: 1; }
+.prange-slider input::-webkit-slider-runnable-track { height: 34px; background: none; border: 0; }
+.prange-slider input::-moz-range-track { background: none; border: 0; }
+.prange-slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: 6px; border: 3px solid var(--bg); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); pointer-events: auto; cursor: grab; }
+.prange-slider input::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid var(--bg); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); pointer-events: auto; cursor: grab; }
+.prange-slider input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.prange-ticks { position: relative; height: 1rem; margin: 0 11px; color: var(--muted); font-size: 0.72rem; }
+.prange-ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.prange-ticks span:first-child { transform: none; }
+.prange-ticks span:last-child { transform: translateX(-100%); }
 button.fchip-clear { padding: 0 0.8rem; border-color: transparent; background: none; color: var(--accent); }
 
 /* Add a wine: the rarely used fields, folded */
