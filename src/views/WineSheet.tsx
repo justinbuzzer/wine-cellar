@@ -15,6 +15,7 @@ import { isNya } from "../stocktakemodel";
 import { spotHref } from "./Storage";
 import { formatDay } from "./WineDetail";
 import { ReservedTags } from "./Reserved";
+import { Chev } from "../ui";
 
 /** `linkWhere`: the box and rack tags open that box (off in full screen, so tapping one doesn't leave it). */
 export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: Wine; onClose: () => void; linkWhere?: boolean }) {
@@ -178,7 +179,7 @@ function SheetNote({ t, open: startOpen, showVintage }: { t: Tasting; open: bool
           {when || "Undated"}
         </span>
         <span className="sheet-note-score">
-          {t.score ?? "–"} <span className="muted" aria-hidden>{open ? "▴" : "▾"}</span>
+          {t.score ?? "–"} <Chev up={open} />
         </span>
       </button>
       {open && (

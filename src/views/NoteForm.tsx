@@ -6,7 +6,7 @@ import { addTasting, updateTasting } from "../notes";
 import { AGEING, buildVocab, COLOUR_INTENSITIES, DEFAULT_SCORE, huesFor, shortLevel, showsTannin, suggest, suggestAromas } from "../notesmodel";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
-import { ChipGroup, EditBar, TagInput, TypeDot, useToast } from "../ui";
+import { ChipGroup, EditBar, metaLine, TagInput, TypeDot, typeName, useToast } from "../ui";
 import { labelReaderOn, type LabelResult } from "../label";
 import { isBlindName, nextBlindNumber, revealNote } from "../reveal";
 import GuessResult from "./GuessResult";
@@ -366,7 +366,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
                     {shortName({ producer: f.producer, name: f.name })} <span className="muted">{f.vintage}</span>
                   </div>
                   <div className="wc-meta">
-                    {[f.type, f.location, f.region, f.country].filter(Boolean).join(" · ")}
+                    {metaLine([typeName(f.type), f.location, f.region, f.country])}
                     {f.wineId && <> · <span className="badge-inline">In cellar {f.wineId}</span></>}
                   </div>
                 </div>
@@ -416,7 +416,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
           {!f.type && (
             <Label text="Type">
               {/* Picked first when the wine isn't known (blind tastings): colours, aromas and tannin follow it. */}
-              <ChipGroup label="Type" options={data.lists["List_Type"] ?? []} value={f.type} onChange={(v) => set("type", v)} />
+              <ChipGroup label="Type" options={data.lists["List_Type"] ?? []} value={f.type} onChange={(v) => set("type", v)} display={(v) => typeName(v) ?? v} />
             </Label>
           )}
           <Label text="Colour">

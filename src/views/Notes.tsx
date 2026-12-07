@@ -7,7 +7,7 @@ import { describeError, useWorkbook } from "../store";
 import { deleteDrafts, formatSaved, newestDrafts, type Draft } from "../drafts";
 import { labelReaderOn } from "../label";
 import Reveal from "./Reveal";
-import { FilterHeader, restoreListPosition, TypeDot, useLongPress, useToast, ScoreBadge } from "../ui";
+import { Chev, FilterChip, FilterHeader, metaLine, restoreListPosition, TypeDot, typeName, useLongPress, useToast, ScoreBadge } from "../ui";
 
 // Kept outside the component so the search survives opening a note and coming back.
 let saved: NoteQuery = EMPTY_QUERY;
@@ -104,18 +104,24 @@ export default function Notes() {
           <button className="primary icon-btn" onClick={() => go("note/new")} aria-label="New note" title="New note"><Icon name="pen" /></button>
         }
       >
-            <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
-              <option value="">All types</option>
-              {types.map((t) => <option key={t}>{t}</option>)}
-            </select>
-            <select value={f.country} onChange={(e) => update({ country: e.target.value, region: "" })} aria-label="Country">
-              <option value="">All countries</option>
-              {countries.map((c) => <option key={c}>{c}</option>)}
-            </select>
-            <select value={f.region} onChange={(e) => update({ region: e.target.value })} aria-label="Region">
-              <option value="">All regions</option>
-              {regions.map((r) => <option key={r}>{r}</option>)}
-            </select>
+            <FilterChip label="Type" on={!!f.type}>
+              <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
+                <option value="">All types</option>
+                {types.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
+              </select>
+            </FilterChip>
+            <FilterChip label="Country" on={!!f.country}>
+              <select value={f.country} onChange={(e) => update({ country: e.target.value, region: "" })} aria-label="Country">
+                <option value="">All countries</option>
+                {countries.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </FilterChip>
+            <FilterChip label="Region" on={!!f.region}>
+              <select value={f.region} onChange={(e) => update({ region: e.target.value })} aria-label="Region">
+                <option value="">All regions</option>
+                {regions.map((r) => <option key={r}>{r}</option>)}
+              </select>
+            </FilterChip>
             <input
               value={f.varietal}
               onChange={(e) => update({ varietal: e.target.value })}
@@ -123,19 +129,25 @@ export default function Notes() {
               list="dl-notes-varietal"
               aria-label="Grape"
             />
-            <select value={f.kind} onChange={(e) => update({ kind: e.target.value as GrapeKind })} aria-label="Single varietal or blend">
-              <option value="">Single & blends</option>
-              <option value="single">Single varietal</option>
-              <option value="blend">Blends</option>
-            </select>
-            <select value={f.minScore} onChange={(e) => update({ minScore: Number(e.target.value) })} aria-label="Minimum score">
-              <option value={0}>Any score</option>
-              {SCORES.map((s) => <option key={s} value={s}>{s}+</option>)}
-            </select>
-            <select value={f.year} onChange={(e) => update({ year: e.target.value })} aria-label="Year tasted">
-              <option value="">Any year</option>
-              {years.map((y) => <option key={y}>{y}</option>)}
-            </select>
+            <FilterChip label="Single & blends" on={!!f.kind}>
+              <select value={f.kind} onChange={(e) => update({ kind: e.target.value as GrapeKind })} aria-label="Single varietal or blend">
+                <option value="">Single & blends</option>
+                <option value="single">Single varietal</option>
+                <option value="blend">Blends</option>
+              </select>
+            </FilterChip>
+            <FilterChip label="Score" on={f.minScore > 0}>
+              <select value={f.minScore} onChange={(e) => update({ minScore: Number(e.target.value) })} aria-label="Minimum score">
+                <option value={0}>Any score</option>
+                {SCORES.map((s) => <option key={s} value={s}>{s}+</option>)}
+              </select>
+            </FilterChip>
+            <FilterChip label="Year tasted" on={!!f.year}>
+              <select value={f.year} onChange={(e) => update({ year: e.target.value })} aria-label="Year tasted">
+                <option value="">Any year</option>
+                {years.map((y) => <option key={y}>{y}</option>)}
+              </select>
+            </FilterChip>
             <input
               value={f.source}
               onChange={(e) => update({ source: e.target.value })}
@@ -145,11 +157,13 @@ export default function Notes() {
             />
             <datalist id="dl-notes-varietal">{varietals.map((v) => <option key={v} value={v} />)}</datalist>
             <datalist id="dl-notes-source">{sources.map((v) => <option key={v} value={v} />)}</datalist>
-            <select value={f.sort} onChange={(e) => update({ sort: e.target.value as NoteSort })} aria-label="Sort">
-              <option value="newest">Sort: Newest first</option>
-              <option value="score">Sort: Highest score</option>
-              <option value="name">Sort: Wine name</option>
-            </select>
+            <FilterChip>
+              <select value={f.sort} onChange={(e) => update({ sort: e.target.value as NoteSort })} aria-label="Sort">
+                <option value="newest">Sort: Newest first</option>
+                <option value="score">Sort: Highest score</option>
+                <option value="name">Sort: Wine name</option>
+              </select>
+            </FilterChip>
       </FilterHeader>
 
       <DraftsBox drafts={data.drafts} />
@@ -233,7 +247,7 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
               </>
             )}
           </span>
-          {!selecting && <span className="chev" aria-hidden="true">{open ? "▴" : "▾"}</span>}
+          {!selecting && <Chev up={open} />}
         </button>
         {open && selecting && (
           <button
@@ -347,7 +361,7 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
             <Hl text={shortName(t)} words={words} /> <span className="muted">{t.vintage}</span>
           </div>
           <div className="muted small">
-            <Hl text={[t.location, t.region, t.country].filter(Boolean).join(" · ")} words={words} />
+            <Hl text={metaLine([t.location, t.region, t.country])} words={words} />
           </div>
           <div className="muted small">
             {t.dateTasted ?? t.yearTasted}

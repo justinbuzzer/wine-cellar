@@ -7,7 +7,7 @@ import { ProducerLogo } from "../logos";
 import { forgetScroll, go, href } from "../router";
 import { useWorkbook } from "../store";
 import { useStocktake } from "../stocktake";
-import { bottles, FilterHeader, Modal, restoreListPosition, TypeDot, typeColour, useLongPress } from "../ui";
+import { bottles, FilterChip, FilterHeader, metaLine, Modal, restoreListPosition, typeColour, typeName, useLongPress } from "../ui";
 import { sellable } from "./SellForm";
 import { MoveSheet } from "./SpotPicker";
 import { ForSaleSheet } from "./SaleLists";
@@ -47,12 +47,11 @@ const CardBody = memo(function CardBody({ w, unplaced, reserved }: { w: Wine; un
       <ProducerLogo producer={w.producer} type={w.type} />
       <div className="wc-body">
         <div className="wc-top">
-          <TypeDot type={w.type} />
           <span className="wc-producer">{w.producer}</span>
           <span className="wc-vintage">{w.vintage}</span>
         </div>
         <div className="wc-name">{shortName(w)}</div>
-        <div className="wc-meta">{[w.type, w.region, w.location].filter(Boolean).join(" · ")}</div>
+        <div className="wc-meta">{metaLine([typeName(w.type), w.location, w.region])}</div>
         <div className="wc-bottom">
           <span className={w.qty > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
           <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
@@ -138,8 +137,11 @@ const SORTS: Record<SortKey, (a: Wine, b: Wine) => number> = {
 export function locationLine(w: Wine): string {
   if (w.kc === null || w.home === null) return bottles(w.qty);
   if (w.qty === 0) return "Finished";
-  const parts = [w.kc > 0 && `${placeName("K Cellars")} ${w.kc}`, w.home > 0 && `${placeName("Home")} ${w.home}`].filter(Boolean);
-  return `${bottles(w.qty)} · ${parts.join(" · ")}`;
+  const at = ([["K Cellars", w.kc], ["Home", w.home]] as const).filter(([, n]) => n > 0);
+  if (at.length === 0) return bottles(w.qty);
+  // All in one place: "3 bottles · K Cellars"; split: "3 bottles · K Cellars 1 · Home 2".
+  if (at.length === 1) return `${bottles(w.qty)} · ${placeName(at[0][0])}`;
+  return `${bottles(w.qty)} · ${at.map(([l, n]) => `${placeName(l)} ${n}`).join(" · ")}`;
 }
 
 export default function Cellar() {
@@ -312,6 +314,7 @@ export default function Cellar() {
           </span>
         }
       >
+          <FilterChip on={f.status !== "current"}>
           <select value={f.status} onChange={(e) => update({ status: e.target.value as StatusFilter })} aria-label="Status">
             <option value="current">Current wines</option>
             <option value="cellar">In cellar</option>
@@ -319,7 +322,9 @@ export default function Cellar() {
             <option value="finished">Finished</option>
             <option value="everything">Everything</option>
           </select>
+          </FilterChip>
           {data.hasLocations && (
+            <FilterChip label="Place" on={f.loc !== "all"}>
             <select value={f.loc} onChange={(e) => update({ loc: e.target.value as Filters["loc"] })} aria-label="Location">
               <option value="all">Any location</option>
               {activeLocations().length > 1 && activeLocations().map((l) => (
@@ -334,44 +339,47 @@ export default function Cellar() {
                 </>
               )}
             </select>
+            </FilterChip>
           )}
-          <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
-            <option value="">All types</option>
-            {types.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          <select value={f.country} onChange={(e) => update({ country: e.target.value, region: "" })} aria-label="Country">
-            <option value="">All countries</option>
-            {countries.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-          <select value={f.region} onChange={(e) => update({ region: e.target.value })} aria-label="Region">
-            <option value="">All regions</option>
-            {regions.map((r) => (
-              <option key={r}>{r}</option>
-            ))}
-          </select>
-          <select value={f.vintage} onChange={(e) => update({ vintage: e.target.value })} aria-label="Vintage">
-            <option value="">All vintages</option>
-            {vintages.map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
-          <select value={f.source} onChange={(e) => update({ source: e.target.value })} aria-label="Source">
-            <option value="">All sources</option>
-            {sources.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-          <select value={f.sort} onChange={(e) => update({ sort: e.target.value as SortKey })} aria-label="Sort">
-            <option value="producer">Sort: Producer</option>
-            <option value="region">Sort: Region</option>
-            <option value="vintage">Sort: Vintage (newest)</option>
-            <option value="price">Sort: Price (highest)</option>
-            <option value="qty">Sort: Bottles (most)</option>
-          </select>
+          <FilterChip label="Type" on={!!f.type}>
+            <select value={f.type} onChange={(e) => update({ type: e.target.value })} aria-label="Type">
+              <option value="">All types</option>
+              {types.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
+            </select>
+          </FilterChip>
+          <FilterChip label="Country" on={!!f.country}>
+            <select value={f.country} onChange={(e) => update({ country: e.target.value, region: "" })} aria-label="Country">
+              <option value="">All countries</option>
+              {countries.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </FilterChip>
+          <FilterChip label="Region" on={!!f.region}>
+            <select value={f.region} onChange={(e) => update({ region: e.target.value })} aria-label="Region">
+              <option value="">All regions</option>
+              {regions.map((r) => <option key={r}>{r}</option>)}
+            </select>
+          </FilterChip>
+          <FilterChip label="Vintage" on={!!f.vintage}>
+            <select value={f.vintage} onChange={(e) => update({ vintage: e.target.value })} aria-label="Vintage">
+              <option value="">All vintages</option>
+              {vintages.map((v) => <option key={v}>{v}</option>)}
+            </select>
+          </FilterChip>
+          <FilterChip label="Source" on={!!f.source}>
+            <select value={f.source} onChange={(e) => update({ source: e.target.value })} aria-label="Source">
+              <option value="">All sources</option>
+              {sources.map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </FilterChip>
+          <FilterChip>
+            <select value={f.sort} onChange={(e) => update({ sort: e.target.value as SortKey })} aria-label="Sort">
+              <option value="producer">Sort: Producer</option>
+              <option value="region">Sort: Region</option>
+              <option value="vintage">Sort: Vintage, newest</option>
+              <option value="price">Sort: Price, highest</option>
+              <option value="qty">Sort: Most bottles</option>
+            </select>
+          </FilterChip>
       </FilterHeader>
 
       {spent && (
@@ -419,7 +427,8 @@ export default function Cellar() {
               return (
                 <label
                   key={w.wineId ?? w.name}
-                  className={`wine-card pick-card${picked.has(id) ? " on" : ""}${can ? "" : " cant"}`}
+                  className={`wine-card pick-card typed${picked.has(id) ? " on" : ""}${can ? "" : " cant"}`}
+                  style={{ "--tc": typeColour(w.type) ?? "transparent" } as CSSProperties}
                   onClickCapture={hold.swallow}
                   title={can ? undefined : "No bottles in stock to sell"}
                 >
@@ -456,7 +465,7 @@ export default function Cellar() {
 
       {!picked && (
         <button type="button" className="cellar-fab" onClick={() => setFab(true)} aria-label={onTheWay ? `Add, open, sell or arrivals (${onTheWay} on the way)` : "Add, open or sell"}>
-          ＋{onTheWay > 0 && <span className="cellar-fab-badge">{onTheWay}</span>}
+          ＋
         </button>
       )}
       {fab && (

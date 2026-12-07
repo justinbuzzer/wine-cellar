@@ -16,7 +16,7 @@ import {
   buildPlan, countList, differences, expectedAt, isNya, keyOf, LOC_SLUG, locFromSlug, LOCS, missingReasons, newStocktake,
   parseKey, planTotals, progress, reasonLabel, reasonsFor, wineLabel, type CountEntry, type Diff, type Plan, type Stocktake as St,
 } from "../stocktakemodel";
-import { bottles, ChipGroup, FilterHeader, TypeDot, useToast } from "../ui";
+import { bottles, ChipGroup, FilterHeader, TypeDot, useToast, FilterChip } from "../ui";
 import { allSpots, boxProgress, changedPlacements, doneSpots, effective, inBoxMode, recordBox } from "../boxcount";
 import { isSetUp } from "../spots";
 import { BoxCount, BoxGrid } from "./BoxCount";
@@ -357,13 +357,17 @@ function Count({ loc }: { loc: Location }) {
         }
         actions={<button className="primary st-review-btn" onClick={() => go("stocktake/review")}>Review</button>}
       >
-        <select value={sort} onChange={(e) => setSort((countPrefs.sort = e.target.value as Sort))} aria-label="Group by">
-          {(Object.keys(SORT_LABEL) as Sort[]).map((s) => <option key={s} value={s}>Group by: {SORT_LABEL[s]}</option>)}
-        </select>
-        <select value={hide ? "hide" : "all"} onChange={(e) => setHide((countPrefs.hide = e.target.value === "hide"))} aria-label="Show">
-          <option value="all">Show all wines</option>
-          <option value="hide">Hide checked wines</option>
-        </select>
+        <FilterChip>
+          <select value={sort} onChange={(e) => setSort((countPrefs.sort = e.target.value as Sort))} aria-label="Group by">
+            {(Object.keys(SORT_LABEL) as Sort[]).map((s) => <option key={s} value={s}>Group by: {SORT_LABEL[s]}</option>)}
+          </select>
+        </FilterChip>
+        <FilterChip on={hide}>
+          <select value={hide ? "hide" : "all"} onChange={(e) => setHide((countPrefs.hide = e.target.value === "hide"))} aria-label="Show">
+            <option value="all">Show all wines</option>
+            <option value="hide">Hide checked wines</option>
+          </select>
+        </FilterChip>
       </FilterHeader>
       <Bar value={p.checked} total={p.total} />
       <SyncLine />

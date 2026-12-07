@@ -8,7 +8,7 @@ import { findSameWine } from "../dupes";
 import { addWine, adjustBottles, updateWine } from "../inventory";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
-import { bottles, useToast, EditBar } from "../ui";
+import { bottles, useToast, EditBar, typeName } from "../ui";
 import { SpotSelect, useResolveSpot } from "./SpotPicker";
 import { locationLine } from "./Cellar";
 import { logPurchases, purchaseRow } from "../purchases";
@@ -120,6 +120,8 @@ export default function WineForm({ id }: { id?: string }) {
   const original = id ? data.wines.find((w) => w.wineId === id) : undefined;
   const adding = !id;
   const [f, setF] = useState<FormState>(() => fromWine(original));
+  // "More" starts open when editing a wine that has any of its fields filled in.
+  const [moreOpen] = useState(() => { const s = fromWine(original); return !!(s.blend || s.source || s.remarks); });
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** Box / rack for a new wine's bottles. */
@@ -269,18 +271,18 @@ export default function WineForm({ id }: { id?: string }) {
         <Field label="Wine name *">
           <input value={f.name} onChange={set("name")} autoComplete="off" />
         </Field>
-        <div className="row-2">
+        <div className="row-2 pair">
           <Field label="Vintage">
             <input value={f.vintage} onChange={set("vintage")} placeholder="2019 or NV" inputMode="text" />
           </Field>
           <Field label="Type *">
             <select value={f.type} onChange={set("type")}>
               <option value="">Choose…</option>
-              {typeOptions.map((t) => <option key={t}>{t}</option>)}
+              {typeOptions.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
             </select>
           </Field>
         </div>
-        <div className="row-2">
+        <div className="row-2 pair">
           <Field label="Country">
             <input value={f.country} onChange={set("country")} list="dl-country" autoComplete="off" />
           </Field>
@@ -288,21 +290,13 @@ export default function WineForm({ id }: { id?: string }) {
             <input value={f.region} onChange={set("region")} list="dl-region" autoComplete="off" />
           </Field>
         </div>
-        <Field label="Location / appellation">
+        <Field label="Appellation">
           <input value={f.location} onChange={set("location")} list="dl-location" autoComplete="off" />
         </Field>
-        <div className="row-2">
-          <Field label="Varietal">
-            <input value={f.varietal} onChange={set("varietal")} list="dl-varietal" autoComplete="off" />
-          </Field>
-          <Field label="Blend">
-            <select value={f.blend} onChange={set("blend")}>
-              <option value="" />
-              {blendOptions.map((b) => <option key={b}>{b}</option>)}
-            </select>
-          </Field>
-        </div>
-        <div className="row-2">
+        <Field label="Varietal">
+          <input value={f.varietal} onChange={set("varietal")} list="dl-varietal" autoComplete="off" />
+        </Field>
+        <div className="row-2 pair">
           <Field label="Alcohol %">
             <input value={f.alcohol} onChange={set("alcohol")} inputMode="decimal" placeholder="13.5" />
           </Field>
@@ -310,28 +304,15 @@ export default function WineForm({ id }: { id?: string }) {
             <input value={f.price} onChange={set("price")} inputMode="decimal" />
           </Field>
         </div>
-        <div className="row-2">
-          <Field label="Source">
-            <input value={f.source} onChange={set("source")} list="dl-source" autoComplete="off" />
-          </Field>
-          <Field label="Status">
-            <select value={f.status} onChange={set("status")}>
-              <option value="">In cellar</option>
-              {statusOptions.map((o) => <option key={o} value={o}>{o === "NYA" ? "Not yet arrived (NYA)" : o}</option>)}
-            </select>
-          </Field>
-        </div>
-        <div className="row-2">
-          <Field label="Year purchased">
-            <input value={f.yearPurchased} onChange={set("yearPurchased")} inputMode="numeric" maxLength={4} placeholder="e.g. 2016" />
-          </Field>
-        </div>
-        <Field label="Remarks">
-          <textarea value={f.remarks} onChange={set("remarks")} rows={3} />
+        <Field label="Status">
+          <select value={f.status} onChange={set("status")}>
+            <option value="">In cellar</option>
+            {statusOptions.map((o) => <option key={o} value={o}>{o === "NYA" ? "Not yet arrived (NYA)" : o}</option>)}
+          </select>
         </Field>
 
         {adding && (
-          <div className="row-2">
+          <div className="row-2 pair">
             {isActive("K Cellars") && (
               <Field label={`Bottles at ${placeName("K Cellars")}`}>
                 <input value={f.kc} onChange={set("kc")} inputMode="numeric" />
@@ -350,6 +331,29 @@ export default function WineForm({ id }: { id?: string }) {
             {Number(f.home) > 0 && <SpotSelect loc="Home" value={spots.home} onChange={(home) => setSpots({ ...spots, home })} />}
           </div>
         )}
+
+        <details className="wd-fold form-more" open={moreOpen}>
+          <summary>
+            <strong>More</strong> <span className="muted small">Blend · Source · Year purchased · Remarks</span>
+          </summary>
+          <div className="row-2 pair">
+            <Field label="Blend">
+              <select value={f.blend} onChange={set("blend")}>
+                <option value="" />
+                {blendOptions.map((b) => <option key={b}>{b}</option>)}
+              </select>
+            </Field>
+            <Field label="Year purchased">
+              <input value={f.yearPurchased} onChange={set("yearPurchased")} inputMode="numeric" maxLength={4} placeholder="e.g. 2016" />
+            </Field>
+          </div>
+          <Field label="Source">
+            <input value={f.source} onChange={set("source")} list="dl-source" autoComplete="off" />
+          </Field>
+          <Field label="Remarks">
+            <textarea value={f.remarks} onChange={set("remarks")} rows={3} />
+          </Field>
+        </details>
 
         {same.length > 0 && (
           <div className="notice dupe-notice">

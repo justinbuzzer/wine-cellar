@@ -603,7 +603,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
         </p>
       )}
 
-      <div className="save-bar purchase-bar">
+      {(pending.length > 0 || allSaved || busy) && <div className="save-bar purchase-bar">
         <div className="purchase-summary">
           {summary.newWines > 0 && <span>{summary.newWines} new wine{summary.newWines === 1 ? "" : "s"}</span>}
           {summary.existingWines > 0 && <span>{summary.existingWines} you already have</span>}
@@ -625,7 +625,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
             {busy ? "Saving…" : `Save ${pending.length} line${pending.length === 1 ? "" : "s"}`}
           </button>
         )}
-      </div>
+      </div>}
       {shared.nya && summary.existingWines > 0 && !allSaved && (
         <p className="muted small">
           Wines you already have that still have bottles won't be marked Not yet arrived. Their new bottles are simply

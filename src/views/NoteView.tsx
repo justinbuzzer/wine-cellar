@@ -3,7 +3,7 @@ import { formatPrice, shortName, type Tasting } from "../data";
 import { parseNote } from "../notesmodel";
 import { go, href } from "../router";
 import { useWorkbook } from "../store";
-import { TypeDot, ScoreBadge } from "../ui";
+import { metaLine, TypeDot, typeName, ScoreBadge } from "../ui";
 import { hasGuess } from "../blindmodel";
 import GuessResult from "./GuessResult";
 import { notesLikeNote, vintageLabel } from "../winenotes";
@@ -35,7 +35,7 @@ export default function NoteView({ id }: { id: string }) {
             <h2 className="detail-title">
               {shortName(t)} <span className="muted">{t.vintage}</span>
             </h2>
-            <div className="wc-meta">{[t.type, t.location, t.region, t.country].filter(Boolean).join(" · ")}</div>
+            <div className="wc-meta">{metaLine([typeName(t.type), t.location, t.region, t.country])}</div>
             {inCellar && (
               <a className="cellar-link" href={href(`wine/${inCellar.wineId}`)}>
                 In your cellar ({inCellar.qty} bottle{inCellar.qty === 1 ? "" : "s"}) →

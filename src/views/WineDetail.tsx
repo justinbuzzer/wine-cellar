@@ -10,7 +10,7 @@ import { todayIso } from "../notesmodel";
 import { activeLocations, isActive, LOCATIONS, placeName, type Location } from "../locations";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
-import { bottles, celebrate, FoldCard, Modal, ScoreBadge, Stepper, TypeDot, typeColour, useToast } from "../ui";
+import { bottles, celebrate, FoldCard, metaLine, Modal, ScoreBadge, Stepper, TypeDot, typeColour, typeName, useToast } from "../ui";
 import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { producerKey } from "../producers";
@@ -265,6 +265,8 @@ export default function WineDetail({ id }: { id: string }) {
   const best = scores.length ? { score: Math.max(...scores), of: scores.length } : null;
   const producerNotes = related.sameProducer.reduce((s, g) => s + g.notes.length, 0);
 
+  const showWhere = hasLocations && wine.qty > 0 && !!(isSetUp(data.layout, "K Cellars") || isSetUp(data.layout, "Home") || wine.kcSpots || wine.homeSpots);
+
   return (
     <>
       <a className="back" href={href("cellar")}>← Cellar</a>
@@ -283,7 +285,7 @@ export default function WineDetail({ id }: { id: string }) {
             title={logos.get(wine.producer) ? "Change logo" : "Add logo"}
           >
             <ProducerLogo producer={wine.producer} size="large" type={wine.type} />
-            {wine.producer && <span className="logo-button-label">{logos.get(wine.producer) ? "Change" : "+ Logo"}</span>}
+            {wine.producer && !logos.get(wine.producer) && <span className="logo-button-label">+ Logo</span>}
           </button>
           <div>
             <div className="wc-top">
@@ -291,7 +293,7 @@ export default function WineDetail({ id }: { id: string }) {
               <span className="wc-producer">{wine.producer}</span>
             </div>
             <h2 className="detail-title">{shortName(wine)}</h2>
-            <div className="wc-meta">{[wine.type, wine.location, wine.region, wine.country].filter(Boolean).join(" · ")}</div>
+            <div className="wc-meta">{metaLine([typeName(wine.type), wine.location, wine.region, wine.country])}</div>
           </div>
         </div>
         <div className="wd-hero-foot">
@@ -323,10 +325,13 @@ export default function WineDetail({ id }: { id: string }) {
       )}
 
       <section className="card">
-        <h2>Bottles</h2>
-        {hasLocations ? (
+        {/* With the boxes listed below, the count is said once, here; otherwise a tile per place that has bottles. */}
+        <h2>{showWhere ? bottles(wine.qty) : "Bottles"}</h2>
+        {showWhere ? null : hasLocations && wine.qty === 0 ? (
+          <p className="muted">Finished</p>
+        ) : hasLocations ? (
           <div className="bottle-split">
-            {activeLocations().map((l) => (
+            {activeLocations().filter((l, _, all) => at(l) > 0 || all.every((x) => at(x) === 0)).map((l) => (
               <div key={l} className="bottle-loc">
                 <div className="stat-value">{at(l)}</div>
                 <div className="muted">{placeName(l)}</div>
@@ -345,9 +350,8 @@ export default function WineDetail({ id }: { id: string }) {
             <span className="ws-tag">{free} free</span>
           </div>
         )}
-        {hasLocations && wine.qty > 0 && (isSetUp(data.layout, "K Cellars") || isSetUp(data.layout, "Home") || wine.kcSpots || wine.homeSpots) && (
+        {showWhere && (
           <div className="where">
-            <h3>Where</h3>
             {sourcesOf(wine).map((s) => (
               <div className="where-row" key={sourceKey(s)}>
                 <a href={spotHref(s.loc, s.spot)}>

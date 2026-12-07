@@ -34,12 +34,15 @@ function Overview() {
   const kc = useMemo(() => spotTotals(data.wines, "K Cellars"), [data.wines]);
   const home = useMemo(() => spotTotals(data.wines, "Home"), [data.wines]);
   const cols = columnLetters(l.kcCols);
-  const cell = (s: string, cls = "") => (
-    <a key={s} className={`spot-cell${cls}${kc.bySpot.get(s) ? "" : " empty"}${boxColour(l, s) ? ` bx-${boxColour(l, s)}` : ""}`} href={spotHref("K Cellars", s)}>
-      <span>{s}</span>
-      <small>{kc.bySpot.get(s) ?? "·"}</small>
-    </a>
-  );
+  // The column letters and row numbers name each box, so a box shows just its bottles.
+  const cell = (s: string, cls = "") => {
+    const n = kc.bySpot.get(s);
+    return (
+      <a key={s} className={`spot-cell${cls}${n ? "" : " empty"}${boxColour(l, s) ? ` bx-${boxColour(l, s)}` : ""}`} href={spotHref("K Cellars", s)} aria-label={`${spotName(s)}: ${bottles(n ?? 0)}`} title={spotName(s)}>
+        {n ? <small>{n}</small> : null}
+      </a>
+    );
+  };
   const none = !isSetUp(l, "K Cellars") && !isSetUp(l, "Home");
 
   return (
@@ -83,7 +86,7 @@ function Overview() {
               <div className="chips">
                 {Array.from({ length: l.kcLoose }, (_, i) => {
                   const s = looseSpot(i + 1);
-                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)} · {kc.bySpot.get(s) ?? 0}</a>;
+                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)}{kc.bySpot.get(s) ? <> · <b>{kc.bySpot.get(s)}</b></> : null}</a>;
                 })}
               </div>
             </>
@@ -102,7 +105,7 @@ function Overview() {
             {[...Array.from({ length: l.homeRacks }, (_, i) => rackSpot(i + 1)), ...(l.homeOverflow ? [HOME_OVERFLOW] : [])].map((s) => (
               <a key={s} className={`spot-cell${s === HOME_OVERFLOW ? " top" : ""}${home.bySpot.get(s) ? "" : " empty"}`} href={spotHref("Home", s)}>
                 <span>{s}</span>
-                <small>{home.bySpot.get(s) ?? "·"}</small>
+                {home.bySpot.get(s) ? <small>{home.bySpot.get(s)}</small> : null}
               </a>
             ))}
           </div>

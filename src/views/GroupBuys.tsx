@@ -141,7 +141,7 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
                     <Count label="Handed" n={o.handedPeople} of={o.people.length} />
                   </span>
                 )}
-                <span className="gb-chev" aria-hidden="true">▾</span>
+                <span className="gb-chev fold-chev" aria-hidden="true" />
               </button>
               {isOpen && <OrderDetail order={o} />}
             </section>
@@ -159,7 +159,7 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
                   {f.owes > 0 || f.waiting > 0
                     ? [f.owes > 0 ? `owes ${money(f.owes)}` : "", f.waiting > 0 ? `${f.waiting} btl waiting${f.ready ? ` (${f.ready} with you)` : ""}` : ""].filter(Boolean).join(" · ")
                     : "✓ settled"}
-                  <span className="gb-chev" aria-hidden="true">▾</span>
+                  <span className="gb-chev fold-chev" aria-hidden="true" />
                 </span>
               </button>
               {isOpen && <PersonDetail name={f.name} orders={orders} />}

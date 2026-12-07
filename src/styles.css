@@ -135,7 +135,7 @@ button.link { border: none; background: none; color: var(--accent); padding: 4px
 /* ---- step 2: navigation, cellar, detail, forms -------------------------- */
 
 .topbar h1 a { color: inherit; text-decoration: none; }
-.tabs { display: flex; gap: 4px; margin: -4px 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.tabs { display: flex; gap: 4px; margin: -4px 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tabs a {
   padding: 10px 14px; color: var(--muted); text-decoration: none; font-weight: 600;
   border-bottom: 3px solid transparent; white-space: nowrap;
@@ -186,8 +186,6 @@ button.link { border: none; background: none; color: var(--accent); padding: 4px
 .fhead-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; row-gap: 6px; }
 .fhead-row .search { flex: 1 1 140px; min-width: 0; width: auto; height: 2.25rem; padding: 0 0.6rem; font-size: 0.95rem; }
 .fhead-toggle { position: relative; flex: none; width: 2rem; height: 2.25rem; padding: 0; display: grid; place-items: center; }
-.fhead-toggle .chev { font-size: 1rem; line-height: 1; transition: transform 0.15s; }
-.fhead-toggle.open .chev { transform: rotate(180deg); }
 .fhead-toggle.open { border-color: var(--accent); }
 .fhead-count {
   position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
@@ -283,10 +281,6 @@ button.link.danger { color: var(--warn); }
     width: 54px; height: 54px; border-radius: 50%; padding: 0; border: none;
     background: var(--accent); color: var(--accent-ink); font-size: 1.7rem; font-weight: 600; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   }
-  .cellar-fab-badge {
-    position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
-    background: var(--text); color: var(--bg); font-size: 0.72rem; font-weight: 700; display: grid; place-items: center;
-  }
   body.has-toast .cellar-fab { bottom: calc(var(--dock-space) + 80px); }
   body.has-fab .to-top { right: auto; left: 16px; }
   body.has-fab .app { padding-bottom: calc(var(--dock-space) + 90px); }
@@ -294,8 +288,6 @@ button.link.danger { color: var(--warn); }
 .fhead-panel { margin-top: 8px; }
 .fhead-panel .filters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .fhead-panel .filters select, .fhead-panel .filters input { padding: 6px 8px; font-size: 0.85rem; }
-.fhead-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 0.8rem; color: var(--muted); }
-.fhead-foot .link { font-size: 0.85rem; }
 
 /* Smaller text on the Cellar cards and Notes list so more fit on screen. */
 .wine-grid { gap: 0.5rem; }
@@ -572,6 +564,7 @@ button.st-review-btn { height: 36px; padding: 0 12px; font-size: 0.9rem; }
 }
 .spot-cell small { font-size: 0.95rem; font-weight: 700; color: var(--accent); }
 .spot-cell.top { border-style: dashed; background: transparent; }
+.spot-grid .spot-cell.top { min-height: 26px; }
 .spot-cell.empty small { color: var(--muted); font-weight: 400; }
 .spot-cell.on { border: 2px solid var(--accent); background: var(--badge-bg); }
 button.spot-cell { font: inherit; font-size: 0.78rem; }
@@ -633,7 +626,7 @@ button.compare-btn { letter-spacing: 0; padding: 0 12px; font-size: 0.88rem; fle
 .fam-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fam-body .tasting-text { margin: 0; }
 .vint-badge { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--gold); color: var(--text); font-size: 0.75rem; }
-.cmp-chips { margin: 4px -16px 8px; padding: 0 16px 4px; flex-wrap: nowrap; overflow-x: auto; }
+.cmp-chips { margin: 4px -16px 8px; padding: 0 16px 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .cmp-chips { gap: 6px; }
 .cmp-pick {
   flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px;
@@ -750,7 +743,6 @@ button.gb-person-head, button.gb-person-head:hover:not(:disabled) {
   width: 100%; padding: 0; border: none; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .gb-chev { display: inline-block; margin-left: 6px; transition: transform 0.15s; }
-.gb-person-card.open .gb-chev { transform: rotate(180deg); }
 .gb-person.flat { margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--border); }
 .gb-settled { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
 .gb-settled .gb-done:first-of-type { border-top: none; }
@@ -782,7 +774,6 @@ button.gb-person-head, button.gb-person-head:hover:not(:disabled) {
 .drafts-box { padding-top: 0; padding-bottom: 0; border-color: var(--gold); }
 .drafts-toggle { all: unset; box-sizing: border-box; display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 12px 0; cursor: pointer; }
 .drafts-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.drafts-box .chev { color: var(--muted); font-size: 1.1rem; }
 .drafts-head { display: flex; align-items: center; gap: 12px; }
 .drafts-head .drafts-toggle { flex: 1; }
 .draft-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
@@ -846,7 +837,7 @@ body.has-toast .to-top { bottom: 84px; }
 .wl-toggles .primary { margin-left: auto; }
 
 .wl-jump {
-  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto;
+  position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
   padding: 8px 0; margin-bottom: 8px; background: var(--bg);
 }
 .wl-jump button { white-space: nowrap; border-radius: 999px; padding: 6px 12px; font-size: 0.85rem; }
@@ -1091,6 +1082,7 @@ button.col-tip { cursor: pointer; }
   .facts dd { margin-bottom: 8px; }
   .who span { display: none; }
   .row-2 { grid-template-columns: 1fr; }
+  .row-2.pair { grid-template-columns: 1fr 1fr; }
   .filters { grid-template-columns: 1fr 1fr; }
   .ov-grid { grid-template-columns: 1fr; }
   .history-list li { grid-template-columns: 1fr auto; }
@@ -1298,9 +1290,13 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .spot-sub, .where h3, .move-to, .fam-group, .st-group h3, .st-group summary { text-transform: none; letter-spacing: normal; font-size: 0.85rem; color: var(--text); opacity: 0.85; }
 .cmp-pick-text small { text-transform: none; letter-spacing: normal; font-size: 0.75rem; }
 .wine-bar-back { display: none; }
+/* Rows of chips that scroll sideways show no scrollbar (the cut-off chip says there's more). */
+.tabs::-webkit-scrollbar, .cmp-chips::-webkit-scrollbar, .wl-jump::-webkit-scrollbar { display: none; }
 /* Phones: on a wine page the action bar takes the tab dock's place (one floating bar, with a way back). */
 @media (max-width: 720px) {
   .app:has(.wine-bar) .tabs.dock { display: none; }
+  /* The bar has the way back, so the page doesn't need a second one at the top. */
+  .app:has(.wine-bar) .back { display: none; }
   .app:has(.wine-bar) { --dock-space: 0px; }
   .wine-bar { bottom: calc(8px + env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; transform: none; }
   .wine-bar-back { display: flex; align-items: center; justify-content: center; flex: 0 0 2.6rem; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: var(--text); font-size: 1.1rem; }
@@ -1471,6 +1467,37 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 h3.set-group { margin: 14px 0 6px; }
 h3.set-group:first-of-type { margin-top: 2px; }
 
+/* One fold arrow everywhere: a thin chevron on the right, pointing down, up when open */
+.fold-chev { flex: none; display: inline-block; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin: -4px 4px 0; transition: transform 0.15s; }
+.fold-chev.up, [aria-expanded="true"] .fold-chev { transform: rotate(-135deg); margin-top: 4px; }
+.wd-fold > summary, .wl-fold > summary, .st-order > summary { position: relative; padding-right: 28px; list-style: none; }
+.st-order > summary::-webkit-details-marker { display: none; }
+.wd-fold > summary::after, .wl-fold > summary::after, .st-order > summary::after, .help-item summary::after {
+  content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform 0.15s;
+}
+.wd-fold > summary::after, .wl-fold > summary::after, .st-order > summary::after { position: absolute; right: 6px; top: calc(50% - 6px); }
+.wd-fold[open] > summary::after, .wl-fold[open] > summary::after, .st-order[open] > summary::after { transform: rotate(-135deg); top: calc(50% - 2px); }
+.help-item summary::after { flex: none; align-self: center; margin: -4px 4px 0; }
+.help-item[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
+
+/* Filters: a row of chips, each opening the phone's own list; gold when in use */
+.fhead-panel .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchip { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 2rem; padding: 0 0.55rem 0 0.8rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.85rem; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.fchip-text { overflow: hidden; text-overflow: ellipsis; }
+.fchip .fold-chev { width: 6px; height: 6px; margin-top: -3px; }
+.fchip.on { border-color: var(--accent); background: var(--badge-bg); color: var(--accent); font-weight: 600; }
+.fchip.on .fold-chev { border-color: currentColor; }
+.filters .fchip select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; appearance: none; }
+.fchip:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fhead-panel .filters input { flex: 0 1 9rem; width: 9rem; height: 2rem; padding: 0 0.8rem; border-radius: 999px; font-size: 0.85rem; }
+button.fchip-clear { padding: 0 0.8rem; border-color: transparent; background: none; color: var(--accent); }
+
+/* Add a wine: the rarely used fields, folded */
+.form-more { margin: 4px 0 8px; border-top: 1px solid var(--border); }
+.form-more > summary { flex-wrap: nowrap; }
+.form-more > summary .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-more[open] > summary .muted { visibility: hidden; }
+
 /* Settings home: one row per section, what it's set to under its name; each opens its own page */
 .card.set-sections { padding: 0 14px; }
 .set-section { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
@@ -1487,8 +1514,6 @@ h3.set-group:first-of-type { margin-top: 2px; }
 .wd-fold:first-child { border-top: none; }
 .wd-fold summary { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 10px 0; cursor: pointer; list-style: none; }
 .wd-fold summary::-webkit-details-marker { display: none; }
-.wd-fold summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); align-self: center; margin-right: 2px; transition: transform 0.15s; }
-.wd-fold[open] summary::before { transform: rotate(45deg); }
 .wd-rel-list { padding: 0 0 10px 15px; display: flex; flex-direction: column; gap: 2px; }
 .wd-rel-row { display: grid; grid-template-columns: minmax(3.2em, auto) 2.4em 1fr; gap: 8px; align-items: baseline; padding: 5px 0; text-decoration: none; color: inherit; border-top: 1px solid var(--border); }
 .wd-rel-row:first-child { border-top: none; }
@@ -1507,8 +1532,6 @@ body.reading .wl-top { display: none !important; }
 .card.wl-fold { padding-top: 0; padding-bottom: 0; }
 .wl-fold > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 11px 0; cursor: pointer; list-style: none; }
 .wl-fold > summary::-webkit-details-marker { display: none; }
-.wl-fold > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); align-self: center; transition: transform 0.15s; }
-.wl-fold[open] > summary::before { transform: rotate(45deg); }
 .wl-fold[open] { padding-bottom: 1rem; }
 @media print { .wl-top { display: none !important; } }
 
@@ -1526,10 +1549,11 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 .wc-vintage { font-weight: 700; font-size: 1.12rem; }
 .detail-title, .card h2.detail-title { font-size: 1.7rem; font-weight: 600; line-height: 1.05; }
 .wine-grid .wc-name { font-size: 1.06rem; }
-
-/* A stripe in the wine's colour down each cellar card. */
+/* Cellar cards: the wine's colour as a thin stripe down the left edge (the only colour mark on the card) */
 .wine-card.typed { position: relative; overflow: hidden; }
 .wine-card.typed::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tc); }
+
+/* A stripe in the wine's colour down each cellar card. */
 /* No logo: a monogram tile in the wine's colour. */
 .logo-empty.logo-mono { background: linear-gradient(135deg, var(--tc), color-mix(in srgb, var(--tc) 45%, #000)); color: #fff; border-color: transparent; }
 .logo-empty.logo-mono.light { color: #2b2220; }
@@ -1641,8 +1665,6 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 .help-item:first-child { border-top: none; }
 .help-item summary { cursor: pointer; padding: 10px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
 .help-item summary::-webkit-details-marker { display: none; }
-.help-item summary::after { content: "▾"; color: var(--muted); }
-.help-item[open] summary::after { content: "▴"; }
 .help-item p { margin: 0 0 12px; color: color-mix(in srgb, var(--text) 85%, var(--muted)); line-height: 1.5; }
 
 /* Reading labels isn't on for this account yet */

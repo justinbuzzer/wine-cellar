@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { savedScroll } from "./router";
 
 // ---- Toasts (with optional Undo) --------------------------------------------
@@ -224,11 +224,50 @@ export function TagInput({
   );
 }
 
+/** "White · Burgundy · France": the parts that are there, each said once ("Burgundy · Burgundy" reads as "Burgundy"). */
+export function metaLine(parts: (string | null | undefined)[]): string {
+  const seen = new Set<string>();
+  return parts
+    .filter((p): p is string => {
+      const k = (p ?? "").trim().toLocaleLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .join(" · ");
+}
+
+/** A wine type as shown: "Rosé" (the workbook's lists spell it "Rose"). */
+export const typeName = (t: string | null | undefined): string | null => (t && t.trim().toLowerCase() === "rose" ? "Rosé" : t ?? null);
+
+/** The fold arrow used everywhere: a thin chevron, pointing up when open. */
+export const Chev = ({ up }: { up?: boolean }) => <span className={up ? "fold-chev up" : "fold-chev"} aria-hidden="true" />;
+
+/**
+ * A filter as a chip that opens the phone's own list: its name while it isn't in use,
+ * what it's set to (in gold) when it is. Wraps one <select>. With no label it always
+ * shows what's chosen (Sort, Status).
+ */
+export function FilterChip({ label, on = false, children }: { label?: string; on?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLLabelElement>(null);
+  const [text, setText] = useState("");
+  useLayoutEffect(() => {
+    setText(ref.current?.querySelector("select")?.selectedOptions[0]?.text ?? "");
+  });
+  return (
+    <label ref={ref} className={on ? "fchip on" : "fchip"}>
+      <span className="fchip-text">{label && !on ? label : text}</span>
+      <Chev />
+      {children}
+    </label>
+  );
+}
+
 // Whether each page's filter panel is open, kept while you move around the app.
 const panelOpen: Record<string, boolean> = {};
 
 /**
- * The one-row header shared by Cellar and Notes: search, a ▾ that opens the
+ * The one-row header shared by Cellar and Notes: search, an arrow that opens the
  * filters (with a count of filters in use), a short summary and the buttons.
  */
 export function FilterHeader({
@@ -244,7 +283,7 @@ export function FilterHeader({
   active: number;
   summary: ReactNode;
   actions: ReactNode;
-  /** Shown as "Clear filters" in the panel when something is set. */
+  /** Shown as "Clear" after the filter chips when something is set. */
   onClear?: () => void;
   children: ReactNode;
 }) {
@@ -287,7 +326,7 @@ export function FilterHeader({
           aria-label={open ? "Hide filters" : "Show filters"}
           title={open ? "Hide filters" : "Show filters"}
         >
-          <span className="chev" aria-hidden="true">▾</span>
+          <Chev up={open} />
           {active > 0 && <span className="fhead-count">{active}</span>}
         </button>
         <div className="fhead-sum">{summary}</div>
@@ -295,10 +334,9 @@ export function FilterHeader({
       </div>
       {open && (
         <div className="fhead-panel">
-          <div className="filters">{children}</div>
-          <div className="fhead-foot">
-            <span>{active === 0 ? "No filters on" : `${active} filter${active === 1 ? "" : "s"} on`}</span>
-            {onClear && <button type="button" className="link" onClick={onClear}>Clear filters</button>}
+          <div className="filters">
+            {children}
+            {onClear && active > 0 && <button type="button" className="fchip fchip-clear" onClick={onClear}>Clear</button>}
           </div>
         </div>
       )}
