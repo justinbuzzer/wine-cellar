@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { appellationsOf } from "../appellations";
+import { usePlaceFill, wineHelp } from "../winefields";
 import { config } from "../config";
 import { formatPrice, norm, shortName, type Cell, type Wine } from "../data";
 import { findSameWine } from "../dupes";
@@ -837,18 +838,25 @@ function LinePicker({ onExisting, onNew }: { onExisting: (w: Wine) => void; onNe
 
 function NewWineFields({ f, onField, disabled }: { f: NewFields; onField: (k: keyof NewFields, v: string) => void; disabled: boolean }) {
   const { data } = useWorkbook();
+  const help = useMemo(() => wineHelp({ wines: data.wines, tastings: data.tastings }), [data.wines, data.tastings]);
   const lists = useMemo(() => {
-    const all = [...data.wines, ...data.tastings];
     const u = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
     return {
       producer: u(data.wines.map((w) => w.producer)),
-      country: u(all.map((w) => w.country)),
-      region: u(all.filter((w) => !f.country || w.country === f.country).map((w) => w.region)),
-      // One spelling per appellation (old variants left out).
-      location: appellationsOf(data).options(all.filter((w) => !f.region || w.region === f.region).map((w) => w.location)),
-      varietal: u(all.map((w) => w.varietal)),
+      country: help.countries,
+      region: help.regions(f.country),
+      location: help.locations(f.country, f.region),
+      varietal: help.grapes({ type: f.type, blend: f.blend, typed: f.varietal }),
     };
-  }, [data.wines, data.tastings, f.country, f.region]);
+  }, [data.wines, help, f.country, f.region, f.type, f.blend, f.varietal]);
+  /** Typing an appellation fills in its country and region. */
+  const fillPlace = usePlaceFill(help);
+  const onLocation = (v: string) => {
+    const patch = fillPlace(v, f);
+    onField("location", v);
+    if (patch.country !== undefined) onField("country", patch.country);
+    if (patch.region !== undefined) onField("region", patch.region);
+  };
   const id = useMemo(() => Math.random().toString(36).slice(2, 8), []);
   const input = (k: keyof NewFields, extra: Record<string, unknown> = {}) => (
     <input value={f[k]} onChange={(e) => onField(k, e.target.value)} disabled={disabled} autoComplete="off" {...extra} />
@@ -873,16 +881,18 @@ function NewWineFields({ f, onField, disabled }: { f: NewFields; onField: (k: ke
         <Label text="Region">{input("region", { list: `dl-${id}-region` })}</Label>
       </div>
       <div className="row-2">
-        <Label text="Location / appellation">{input("location", { list: `dl-${id}-location` })}</Label>
-        <Label text="Varietal">{input("varietal", { list: `dl-${id}-varietal` })}</Label>
-      </div>
-      <div className="row-2">
+        <Label text="Location / appellation">
+          <input value={f.location} onChange={(e) => onLocation(e.target.value)} disabled={disabled} autoComplete="off" list={`dl-${id}-location`} />
+        </Label>
         <Label text="Blend">
           <select value={f.blend} onChange={(e) => onField("blend", e.target.value)} disabled={disabled}>
             <option value="" />
             {(data.lists["List_Blend"] ?? []).map((b) => <option key={b}>{b}</option>)}
           </select>
         </Label>
+      </div>
+      <div className="row-2">
+        <Label text="Varietal">{input("varietal", { list: `dl-${id}-varietal` })}</Label>
         <Label text="Alcohol %">{input("alcohol", { inputMode: "decimal", placeholder: "13.5" })}</Label>
       </div>
       <Label text="Remarks">{input("remarks")}</Label>

@@ -1,14 +1,21 @@
 // One spelling per appellation. "Gevrey Chambertin", "gevrey-chambertin" and
-// "Gevrey-Chambertin" are the same place (only capitals, accents, hyphens and spaces
-// differ; typos are left alone, since a one-letter guess can pick the wrong place). The standard spelling is picked from what's in your
+// "Gevrey-Chambertin" are the same place, and so are "Nuits-St-Georges" and
+// "Nuits-Saint-Georges" (only capitals, accents, hyphens, spaces and St/Saint differ; typos are left alone, since a one-letter guess can pick the wrong place). The standard spelling is picked from what's in your
 // workbook: the most careful one (accents, hyphens, lower-case "de", "du", "les",
 // "McLaren"), then the most used. Suggestions show only standard spellings, and
 // what you type or a label gives is saved in the standard spelling.
 // Pure, so it can be unit-tested.
 
-/** "Côte-Rôtie", "cote rotie" and "Cote Rotie" all give "cote rotie". */
+/** "Côte-Rôtie", "cote rotie" and "Cote Rotie" all give "cote rotie"; "St-Émilion" gives "saint emilion". */
 export const appellationKey = (s: string): string =>
-  s.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase().replace(/[-'’‘.\s]+/g, " ").trim();
+  s
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .toLowerCase()
+    .replace(/[-'’‘.\s]+/g, " ")
+    .trim()
+    .replace(/\bst\b/g, "saint")
+    .replace(/\bste\b/g, "sainte");
 
 const PARTICLE = /^(de|du|des|di|del|della|la|le|les|lès|sur|en|et|d)$/i;
 

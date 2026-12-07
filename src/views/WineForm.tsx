@@ -13,6 +13,7 @@ import { SpotSelect, useResolveSpot } from "./SpotPicker";
 import { locationLine } from "./Cellar";
 import { logPurchases, purchaseRow } from "../purchases";
 import { todayIso } from "../notesmodel";
+import { usePlaceFill, wineHelp } from "../winefields";
 
 interface FormState {
   producer: string;
@@ -121,7 +122,7 @@ export default function WineForm({ id }: { id?: string }) {
   const adding = !id;
   const [f, setF] = useState<FormState>(() => fromWine(original));
   // "More" starts open when editing a wine that has any of its fields filled in.
-  const [moreOpen] = useState(() => { const s = fromWine(original); return !!(s.blend || s.source || s.remarks); });
+  const [moreOpen] = useState(() => { const s = fromWine(original); return !!(s.source || s.remarks); });
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** Box / rack for a new wine's bottles. */
@@ -146,21 +147,27 @@ export default function WineForm({ id }: { id?: string }) {
     setUnsure([]);
   };
 
-  // Suggestions from what's already in your spreadsheet keep spellings consistent.
+  // Suggestions: your spellings first (most used first), then the reference lists.
   const appell = useMemo(() => appellationsOf(data), [data]);
+  const help = useMemo(() => wineHelp({ wines: data.wines, tastings: data.tastings }), [data.wines, data.tastings]);
   const suggest = useMemo(() => {
-    const all = [...data.wines, ...data.tastings];
     const u = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
     return {
       producer: u(data.wines.map((w) => w.producer)),
-      country: u(all.map((w) => w.country)),
-      region: u(all.filter((w) => !f.country || w.country === f.country).map((w) => w.region)),
-      // One spelling per appellation (old variants left out).
-      location: appell.options(all.filter((w) => !f.region || w.region === f.region).map((w) => w.location)),
-      varietal: u(all.map((w) => w.varietal)),
+      country: help.countries,
+      region: help.regions(f.country),
+      location: help.locations(f.country, f.region),
+      varietal: help.grapes({ type: f.type, blend: f.blend, typed: f.varietal }),
       source: u(data.wines.map((w) => w.source)),
     };
-  }, [data.wines, data.tastings, f.country, f.region, appell]);
+  }, [data.wines, help, f.country, f.region, f.type, f.blend, f.varietal]);
+  /** Typing an appellation fills in its country and region. */
+  const fillPlace = usePlaceFill(help);
+  const setLocation = (e: { target: { value: string } }) => {
+    const location = e.target.value;
+    const patch = fillPlace(location, f);
+    setF((p) => ({ ...p, location, ...patch }));
+  };
 
   // Same producer, name and vintage as a wine already in the sheet?
   const same = useMemo(
@@ -291,11 +298,19 @@ export default function WineForm({ id }: { id?: string }) {
           </Field>
         </div>
         <Field label="Appellation">
-          <input value={f.location} onChange={set("location")} list="dl-location" autoComplete="off" />
+          <input value={f.location} onChange={setLocation} list="dl-location" autoComplete="off" />
         </Field>
-        <Field label="Varietal">
-          <input value={f.varietal} onChange={set("varietal")} list="dl-varietal" autoComplete="off" />
-        </Field>
+        <div className="row-2 pair">
+          <Field label="Blend">
+            <select value={f.blend} onChange={set("blend")}>
+              <option value="" />
+              {blendOptions.map((b) => <option key={b}>{b}</option>)}
+            </select>
+          </Field>
+          <Field label="Varietal">
+            <input value={f.varietal} onChange={set("varietal")} list="dl-varietal" autoComplete="off" />
+          </Field>
+        </div>
         <div className="row-2 pair">
           <Field label="Alcohol %">
             <input value={f.alcohol} onChange={set("alcohol")} inputMode="decimal" placeholder="13.5" />
@@ -334,22 +349,16 @@ export default function WineForm({ id }: { id?: string }) {
 
         <details className="wd-fold form-more" open={moreOpen}>
           <summary>
-            <strong>More</strong> <span className="muted small">Blend · Source · Year purchased · Remarks</span>
+            <strong>More</strong> <span className="muted small">Source · Year purchased · Remarks</span>
           </summary>
           <div className="row-2 pair">
-            <Field label="Blend">
-              <select value={f.blend} onChange={set("blend")}>
-                <option value="" />
-                {blendOptions.map((b) => <option key={b}>{b}</option>)}
-              </select>
+            <Field label="Source">
+              <input value={f.source} onChange={set("source")} list="dl-source" autoComplete="off" />
             </Field>
             <Field label="Year purchased">
               <input value={f.yearPurchased} onChange={set("yearPurchased")} inputMode="numeric" maxLength={4} placeholder="e.g. 2016" />
             </Field>
           </div>
-          <Field label="Source">
-            <input value={f.source} onChange={set("source")} list="dl-source" autoComplete="off" />
-          </Field>
           <Field label="Remarks">
             <textarea value={f.remarks} onChange={set("remarks")} rows={3} />
           </Field>

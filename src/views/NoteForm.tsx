@@ -12,6 +12,7 @@ import { isBlindName, nextBlindNumber, revealNote } from "../reveal";
 import GuessResult from "./GuessResult";
 import LabelFill, { type LabelApply } from "./LabelFill";
 import { appellationsOf } from "../appellations";
+import { usePlaceFill, wineHelp } from "../winefields";
 import { addDraft, deleteDraft, formatSaved, updateDraft } from "../drafts";
 
 import { EMPTY, fromTasting, toCells, validate, validateDraft, wineFields, type NoteState, type WineFields } from "../noteState";
@@ -718,16 +719,25 @@ function WineDetails({
   data: ReturnType<typeof useWorkbook>["data"];
 }) {
   const hl = (k: keyof NoteState) => (filled?.has(k) ? "label-filled" : undefined);
-  const u = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b));
-  const all = [...data.wines, ...data.tastings];
-  const appell = appellationsOf(data);
+  const help = useMemo(() => wineHelp({ wines: data.wines, tastings: data.tastings }), [data.wines, data.tastings]);
+  const producers = useMemo(
+    () => [...new Set([...data.wines, ...data.tastings].map((w) => w.producer).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b)),
+    [data.wines, data.tastings],
+  );
   const lists: Record<string, string[]> = {
-    producer: u(all.map((w) => w.producer)),
-    country: u(all.map((w) => w.country)),
-    region: u(all.filter((w) => !f.country || w.country === f.country).map((w) => w.region)),
-    // One spelling per appellation (old variants left out).
-    location: appell.options(all.filter((w) => !f.region || w.region === f.region).map((w) => w.location)),
-    varietal: u(all.map((w) => w.varietal)),
+    producer: producers,
+    country: help.countries,
+    region: help.regions(f.country),
+    location: help.locations(f.country, f.region),
+    varietal: help.grapes({ type: f.type, blend: f.blend, typed: f.varietal }),
+  };
+  /** Typing an appellation fills in its country and region. */
+  const fillPlace = usePlaceFill(help);
+  const onLocation = (e: { target: { value: string } }) => {
+    const patch = fillPlace(e.target.value, f);
+    text("location")(e);
+    if (patch.country !== undefined) set("country", patch.country);
+    if (patch.region !== undefined) set("region", patch.region);
   };
   return (
     <div className="wine-details">
@@ -749,16 +759,16 @@ function WineDetails({
         <Label text="Region"><input className={hl("region")} value={f.region} onChange={text("region")} list="dl-n-region" autoComplete="off" /></Label>
       </div>
       <div className="row-2">
-        <Label text="Location / appellation"><input className={hl("location")} value={f.location} onChange={text("location")} list="dl-n-location" autoComplete="off" /></Label>
-        <Label text="Varietal"><input className={hl("varietal")} value={f.varietal} onChange={text("varietal")} list="dl-n-varietal" autoComplete="off" /></Label>
-      </div>
-      <div className="row-2">
+        <Label text="Location / appellation"><input className={hl("location")} value={f.location} onChange={onLocation} list="dl-n-location" autoComplete="off" /></Label>
         <Label text="Blend">
           <select className={hl("blend")} value={f.blend} onChange={(e) => set("blend", e.target.value)}>
             <option value="" />
             {(data.lists["List_Blend"] ?? []).map((b) => <option key={b}>{b}</option>)}
           </select>
         </Label>
+      </div>
+      <div className="row-2">
+        <Label text="Varietal"><input className={hl("varietal")} value={f.varietal} onChange={text("varietal")} list="dl-n-varietal" autoComplete="off" /></Label>
         <div className="row-2">
           <Label text="Alcohol %"><input className={hl("alcohol")} value={f.alcohol} onChange={text("alcohol")} inputMode="decimal" placeholder="13.5" /></Label>
           <Label text={`Price (${config.currency === "SGD" ? "S$" : config.currency})`}><input value={f.price} onChange={text("price")} inputMode="decimal" /></Label>
