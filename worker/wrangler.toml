@@ -11,3 +11,8 @@ ALLOWED_ORIGINS = "https://justinbuzzer.github.io,http://localhost:5173"
 # Don't log request bodies; there's nothing to keep.
 [observability]
 enabled = false
+
+# The shared producer logo library (see "Shared producer logos" in src/index.ts).
+[[kv_namespaces]]
+binding = "LOGOS"
+id = "b4f5dc0dca3e4edf9c5e4cc8ef7e96af"

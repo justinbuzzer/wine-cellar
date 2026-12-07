@@ -1013,7 +1013,7 @@ button.col-tip { cursor: pointer; }
 .logo-button:hover:not(:disabled) .logo-tile { border-color: var(--accent); }
 .logo-button:hover:not(:disabled) .logo-button-label { color: var(--accent); }
 .detail-head .wc-top .dot { margin-top: 0; }
-.logo-preview { display: flex; justify-content: center; margin: 4px 0 12px; }
+.logo-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 4px 0 12px; }
 .logo-preview-tile { width: 160px; height: 160px; border-radius: 14px; }
 .logo-preview-tile.logo-empty { font-family: inherit; font-size: 0.95rem; font-weight: 400; }
 /* Crop editor: the square is exactly what's saved. */

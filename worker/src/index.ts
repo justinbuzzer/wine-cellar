@@ -4,7 +4,10 @@
 // This Worker keeps the key as a Cloudflare secret and only answers requests that
 // carry a Microsoft sign-in token belonging to an allowed account.
 //
-// Photos are read once and never stored: nothing here writes to disk, KV or logs.
+// Photos are read once and never stored: nothing here writes them to disk, KV or logs.
+//
+// It also keeps the shared producer logo library (KV, see "Shared producer logos"
+// below), so everyone using the app sees logos someone has already added.
 
 import Anthropic from "@anthropic-ai/sdk";
 
@@ -15,6 +18,8 @@ interface Env {
   ALLOWED_USER_IDS?: string;
   /** Plain var (wrangler.toml): comma-separated sites allowed to call this Worker. */
   ALLOWED_ORIGINS: string;
+  /** KV (wrangler.toml): the shared producer logos. */
+  LOGOS: KVNamespace;
 }
 
 const MODEL = "claude-sonnet-5-5";
@@ -116,7 +121,7 @@ export default {
     const cors: Record<string, string> = allowedOrigins.includes(origin)
       ? {
           "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
           "Access-Control-Allow-Headers": "Authorization, Content-Type",
           "Access-Control-Max-Age": "86400",
           Vary: "Origin",
@@ -127,21 +132,24 @@ export default {
 
     if (req.method === "OPTIONS") return new Response(null, { status: cors["Access-Control-Allow-Origin"] ? 204 : 403, headers: cors });
     if (!cors["Access-Control-Allow-Origin"]) return json({ error: "This site isn't allowed to use the label reader." }, 403);
-    const path = new URL(req.url).pathname;
-    if (req.method !== "POST" || (path !== "/label" && path !== "/bottles" && path !== "/invoice")) return json({ error: "Not found." }, 404);
+    const url = new URL(req.url);
+    const path = url.pathname;
+    const logoRoute = path === "/logos" || path === "/logos/get" || path === "/logos/item";
+    if (!logoRoute && (req.method !== "POST" || (path !== "/label" && path !== "/bottles" && path !== "/invoice"))) return json({ error: "Not found." }, 404);
     const many = path === "/bottles";
     const invoice = path === "/invoice";
 
     // ---- who is asking? ----
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return json({ error: "Sign in first." }, 401);
-    const userId = await microsoftUserId(token);
+    const userId = await whoIs(token);
     if (!userId) return json({ error: "Your sign-in has expired. Reload the app and try again." }, 401);
     const allowed = (env.ALLOWED_USER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     if (!allowed.includes(userId)) {
       // The ID is shown so the owner can add it during setup; it's not a secret.
       return json({ error: "This account isn't allowed to use the label reader yet.", userId }, 403);
     }
+    if (logoRoute) return sharedLogos(req, env, url, userId, json);
 
     // ---- what was sent? ----
     let body: LabelRequest;
@@ -329,6 +337,110 @@ function invoicePrompt(b: LabelRequest): string {
   ]
     .filter((l) => l !== "")
     .join("\n");
+}
+
+// ---- Shared producer logos ------------------------------------------------------
+// One picture per producer, keyed like the app's producerKey (lower-case letters and
+// digits only). Whoever adds a producer's logo first keeps it: only they can replace
+// or remove it. Each picture's metadata holds a version, its type and who added it;
+// who added it is never sent back. The live site and the test copy ("set") are kept apart.
+
+const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"];
+const MAX_LOGO_BYTES = 1_000_000;
+const MAX_LOGOS_PER_GET = 40;
+interface LogoMeta {
+  v: string;
+  type: string;
+  owner: string;
+}
+const validKey = (k: unknown): k is string => typeof k === "string" && /^[a-z0-9]{1,120}$/.test(k);
+
+async function sharedLogos(req: Request, env: Env, url: URL, userId: string, json: (b: unknown, status?: number) => Response): Promise<Response> {
+  const set = url.searchParams.get("set") === "test" ? "test" : "live";
+  const kvKey = (k: string) => `${set}:${k}`;
+
+  // The list: every producer with a logo, its version, and whether you added it.
+  if (url.pathname === "/logos" && req.method === "GET") {
+    const logos: { key: string; v: string; mine: boolean }[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await env.LOGOS.list<LogoMeta>({ prefix: `${set}:`, cursor });
+      for (const k of page.keys) {
+        if (k.metadata) logos.push({ key: k.name.slice(set.length + 1), v: k.metadata.v, mine: k.metadata.owner === userId });
+      }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    return json({ logos });
+  }
+
+  // The pictures, a batch at a time.
+  if (url.pathname === "/logos/get" && req.method === "POST") {
+    let keys: unknown;
+    try {
+      keys = ((await req.json()) as { keys?: unknown }).keys;
+    } catch {
+      return json({ error: "The request wasn't readable." }, 400);
+    }
+    if (!Array.isArray(keys)) return json({ error: "Say which logos." }, 400);
+    const found = await Promise.all(
+      keys.filter(validKey).slice(0, MAX_LOGOS_PER_GET).map(async (k) => {
+        const { value, metadata } = await env.LOGOS.getWithMetadata<LogoMeta>(kvKey(k), "arrayBuffer");
+        return value && metadata ? { key: k, v: metadata.v, type: metadata.type, data: toBase64(value) } : null;
+      }),
+    );
+    return json({ logos: found.filter((x) => x !== null) });
+  }
+
+  // Add, replace or remove one producer's logo.
+  if (url.pathname === "/logos/item" && (req.method === "PUT" || req.method === "DELETE")) {
+    const k = url.searchParams.get("key") ?? "";
+    if (!validKey(k)) return json({ error: "Say which producer." }, 400);
+    const existing = await env.LOGOS.getWithMetadata<LogoMeta>(kvKey(k), "stream");
+    await existing.value?.cancel();
+    const owner = existing.metadata?.owner;
+    if (req.method === "DELETE") {
+      if (!owner) return json({ ok: true });
+      if (owner !== userId) return json({ error: "Someone else added this logo." }, 403);
+      await env.LOGOS.delete(kvKey(k));
+      return json({ ok: true });
+    }
+    if (owner && owner !== userId) return json({ error: "Someone else has already added this producer's logo." }, 409);
+    const type = (req.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!LOGO_TYPES.includes(type)) return json({ error: "Logos must be PNG, JPEG, WebP, GIF or AVIF." }, 415);
+    if (Number(req.headers.get("Content-Length") ?? 0) > MAX_LOGO_BYTES) return json({ error: "The picture is too large." }, 413);
+    const body = await req.arrayBuffer();
+    if (body.byteLength === 0) return json({ error: "The picture is empty." }, 400);
+    if (body.byteLength > MAX_LOGO_BYTES) return json({ error: "The picture is too large." }, 413);
+    const v = Date.now().toString(36);
+    await env.LOGOS.put(kvKey(k), body, { metadata: { v, type, owner: userId } satisfies LogoMeta });
+    return json({ ok: true, v });
+  }
+
+  return json({ error: "Not found." }, 404);
+}
+
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+// Who a sign-in token belongs to, remembered for a few minutes so a batch of logo
+// requests doesn't ask Microsoft each time. Kept in memory only, under a hash of the token.
+const knownTokens = new Map<string, { id: string; until: number }>();
+
+async function whoIs(token: string): Promise<string | null> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const h = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const hit = knownTokens.get(h);
+  if (hit && hit.until > Date.now()) return hit.id;
+  const id = await microsoftUserId(token);
+  if (id) {
+    if (knownTokens.size > 500) knownTokens.clear();
+    knownTokens.set(h, { id, until: Date.now() + 5 * 60_000 });
+  }
+  return id;
 }
 
 /** Ask Microsoft who the token belongs to. The app's token is for Graph (User.Read). */

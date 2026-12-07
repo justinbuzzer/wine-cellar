@@ -1,6 +1,8 @@
 // Producer logos: one picture per producer, kept in a OneDrive folder next to
 // the workbook (config.logoFolder) and named after the producer. A copy is kept
 // on this device so they show instantly and offline. Never stored in Excel.
+// Producers you have no logo for are filled in from the shared logo library
+// (sharedlogos.ts), and your own logos are added to it for everyone else.
 
 import type { CSSProperties } from "react";
 import { lightType, typeColour } from "./ui";
@@ -10,7 +12,8 @@ import { config } from "./config";
 import { deleteFile, listFolder, renameFile, uploadFile, type FolderFile } from "./graph";
 import { forgetLogo, loadLogos, saveLogo } from "./offline";
 import { logoFileName, logoKeyFromFileName, producerKey } from "./producers";
-import { describeError } from "./store";
+import { fetchShared, listShared, shareLogo, sharedLibraryOn, unshareLogo, type SharedEntry } from "./sharedlogos";
+import { describeError, useWorkbook } from "./store";
 import { Modal, useToast } from "./ui";
 import {
   CropEditor,
@@ -31,6 +34,8 @@ export interface LogoFile {
   key: string;
   /** Object URL of the saved copy, or OneDrive's short-lived link. */
   src: string;
+  /** From the shared library, not your OneDrive. */
+  shared?: boolean;
 }
 
 type LogoStatus = "loading" | "ready" | "failed";
@@ -39,7 +44,7 @@ interface Logos {
   status: LogoStatus;
   /** The logo for a producer, if there is one. */
   get(producer: string | null | undefined): LogoFile | undefined;
-  /** Every picture in the folder (including ones that match no producer). */
+  /** Every picture in your folder (including ones that match no producer). Not the shared library's. */
   files: LogoFile[];
   upload(producer: string, image: PreparedImage): Promise<void>;
   remove(producer: string): Promise<void>;
@@ -145,10 +150,107 @@ export function LogoProvider({ children }: { children: ReactNode }) {
     return m;
   }, [files]);
 
+  // ---- The shared library: logos others have added, for producers you have none for ----
+  const { data } = useWorkbook();
+  const wanted = useMemo(() => new Set(data.wines.map((w) => producerKey(w.producer)).filter(Boolean)), [data.wines]);
+  const sharedPrefix = `${import.meta.env.MODE}:shared`;
+  const [shared, setShared] = useState<Map<string, LogoFile>>(() => new Map());
+  const [library, setLibrary] = useState<Map<string, SharedEntry> | null>(null);
+  const sharedFile = useCallback(
+    (key: string, v: string, blob: Blob): LogoFile => ({ id: `shared:${key}`, name: key, eTag: v, key, src: objectUrl(blob), shared: true }),
+    [objectUrl],
+  );
+
+  // Saved copies first, then the library's list (once per start).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const cached = await loadLogos(sharedPrefix);
+      if (cancelled) return;
+      setShared(new Map(cached.map((c) => [c.id, sharedFile(c.id, c.eTag, c.blob)])));
+      const list = await listShared();
+      if (cancelled || !list) return;
+      const lib = new Map(list.map((e) => [e.key, e]));
+      // Taken out of the library: forget them here too.
+      for (const c of cached) if (!lib.has(c.id)) void forgetLogo(sharedPrefix, c.id);
+      setShared((m) => {
+        const n = new Map(m);
+        for (const [k, file] of n) {
+          if (lib.has(k)) continue;
+          release(file.src);
+          n.delete(k);
+        }
+        return n;
+      });
+      setLibrary(lib);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sharedPrefix, sharedFile, release]);
+
+  // Fetch the library's pictures for your producers that have no logo of your own.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!library || status === "loading") return;
+    const own = new Set(files.map((x) => x.key));
+    const need = [...library.values()].filter(
+      (e) => wanted.has(e.key) && !own.has(e.key) && shared.get(e.key)?.eTag !== e.v && !asked.current.has(`${e.key}@${e.v}`),
+    );
+    if (need.length === 0) return;
+    need.forEach((e) => asked.current.add(`${e.key}@${e.v}`));
+    void (async () => {
+      for (let i = 0; i < need.length; i += 20) {
+        let got: { key: string; v: string; blob: Blob }[];
+        try {
+          got = await fetchShared(need.slice(i, i + 20).map((e) => e.key));
+        } catch {
+          return; // Try again next start.
+        }
+        for (const g of got) void saveLogo(sharedPrefix, { id: g.key, name: g.key, eTag: g.v, blob: g.blob });
+        const add = got.map((g) => sharedFile(g.key, g.v, g.blob));
+        setShared((m) => {
+          const n = new Map(m);
+          for (const a of add) n.set(a.key, a);
+          return n;
+        });
+      }
+    })();
+  }, [library, status, files, wanted, shared, sharedPrefix, sharedFile]);
+
+  // Your logos the library doesn't have yet are added for everyone (checked once per start).
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!library || status !== "ready" || seeded.current) return;
+    seeded.current = true;
+    const todo = [...byKey.values()].filter((x) => wanted.has(x.key) && !library.has(x.key));
+    const next = async (): Promise<void> => {
+      const x = todo.shift();
+      if (!x) return;
+      try {
+        const blob = await fetch(x.src).then((r) => r.blob());
+        await shareLogo(x.key, blob, x.name);
+      } catch {
+        // Try again next start.
+      }
+      return next();
+    };
+    void Promise.all([next(), next(), next()]);
+  }, [library, status, byKey, wanted]);
+
+  /** Shares a logo you just saved, and remembers it's yours. */
+  const share = (key: string, blob: Blob, name: string) =>
+    void shareLogo(key, blob, name).then((r) => {
+      if (r === "ok") setLibrary((l) => l && new Map(l).set(key, { key, v: "", mine: true }));
+    });
+
   const value: Logos = {
     status,
     files,
-    get: (producer) => byKey.get(producerKey(producer)),
+    get: (producer) => {
+      const key = producerKey(producer);
+      return byKey.get(key) ?? shared.get(key);
+    },
 
     async upload(producer, image) {
       const key = producerKey(producer);
@@ -163,12 +265,23 @@ export function LogoProvider({ children }: { children: ReactNode }) {
       await saveLogo(prefix, { id: saved.id, name: saved.name, eTag: saved.eTag, blob: image.blob });
       const entry: LogoFile = { id: saved.id, name: saved.name, eTag: saved.eTag, key, src: objectUrl(image.blob) };
       setFiles((fs) => [...fs.filter((f) => f.key !== key && f.id !== saved.id), entry]);
+      share(key, image.blob, saved.name);
     },
 
     async remove(producer) {
       const key = producerKey(producer);
       const gone = files.filter((f) => f.key === key);
       for (const f of gone) await value.deleteFile(f);
+      // Yours in the library too: it goes for everyone.
+      if (library?.get(key)?.mine) {
+        setLibrary((l) => {
+          if (!l) return l;
+          const n = new Map(l);
+          n.delete(key);
+          return n;
+        });
+        void unshareLogo(key);
+      }
     },
 
     async deleteFile(file) {
@@ -190,10 +303,9 @@ export function LogoProvider({ children }: { children: ReactNode }) {
       const entry = { ...file, name: renamed.name, eTag: renamed.eTag, key };
       setFiles((fs) => [...fs.filter((f) => f.id !== file.id && f.key !== key), entry]);
       // Keep the saved copy under its new name/version.
-      if (file.src.startsWith("blob:")) {
-        const blob = await fetch(file.src).then((r) => r.blob());
-        await saveLogo(prefix, { id: file.id, name: renamed.name, eTag: renamed.eTag, blob });
-      }
+      const blob = await fetch(file.src).then((r) => r.blob()).catch(() => null);
+      if (blob && file.src.startsWith("blob:")) await saveLogo(prefix, { id: file.id, name: renamed.name, eTag: renamed.eTag, blob });
+      if (blob) share(key, blob, renamed.name);
     },
   };
 
@@ -314,11 +426,12 @@ export function LogoDialog({ producer, wineCount, onClose }: { producer: string;
           ) : (
             <span className="logo-tile logo-preview-tile logo-empty">No logo yet</span>
           )}
+          {current?.shared && <span className="muted small">From the shared logo library</span>}
         </div>
       )}
       <p className="muted small">
         Used for all {wineCount} wine{wineCount === 1 ? "" : "s"} from {producer}. Saved in your OneDrive under{" "}
-        <strong>{folder}</strong>. A screenshot from the winery's website or a photo of the label's crest works well.
+        <strong>{folder}</strong>{sharedLibraryOn() ? ", and shared so friends using the app see it too" : ""}. A screenshot from the winery's website or a photo of the label's crest works well.
       </p>
       <input
         ref={input}
@@ -362,7 +475,7 @@ export function LogoDialog({ producer, wineCount, onClose }: { producer: string;
               {current && <button onClick={() => void adjust()}>Adjust crop</button>}
             </>
           )}
-          {current && !picked && (
+          {current && !current.shared && !picked && (
             <button className="link" onClick={() => setConfirmRemove(true)}>Remove logo</button>
           )}
         </div>
