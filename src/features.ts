@@ -1,4 +1,4 @@
-// Which extras are switched on (Settings › Features), for parts of the app outside
+// Which extras are switched on (Settings › Your cellar › Features), for parts of the app outside
 // the workbook's reach, like the tab bar. Inside it, read data.prefs.features.
 
 import { useSyncExternalStore } from "react";

@@ -117,7 +117,7 @@ export default function Welcome({ results, onOpen }: { results: DriveItem[] | nu
 const CARDS: { icon: IconName; title: string; text: string }[] = [
   { icon: "box", title: "Your cellar", text: "Add the bottles you have now. Photograph them or type them in, and each wine gets a page showing where it is." },
   { icon: "pen", title: "Tasting notes", text: "Write a note while the wine's in the glass. Your best score shows on the wine's page." },
-  { icon: "tag", title: "More when you want it", text: "Selling, blind tastings and more can be switched on in Settings › Features. Settings › How do I…? has the answers." },
+  { icon: "tag", title: "More when you want it", text: "Selling, blind tastings and more can be switched on in Settings › Your cellar. Settings › How do I…? has the answers." },
 ];
 
 /** Three short cards, once, after a new cellar is made. */

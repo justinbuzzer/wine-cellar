@@ -442,7 +442,7 @@ button.small { padding: 6px 12px; }
 .suggestion.new { border-style: solid; }
 
 .switch { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.switch input { width: 18px; height: 18px; }
+.switch input { flex: none; width: 18px; height: 18px; }
 
 .score-row { display: flex; align-items: center; gap: 10px; }
 .score-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 32px; }
@@ -1470,6 +1470,16 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .set-fold-body { padding: 0 14px 14px; }
 h3.set-group { margin: 14px 0 6px; }
 h3.set-group:first-of-type { margin-top: 2px; }
+
+/* Settings home: one row per section, what it's set to under its name; each opens its own page */
+.card.set-sections { padding: 0 14px; }
+.set-section { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
+.set-section:first-child { border-top: none; }
+.set-section:active { opacity: 0.7; }
+.set-section-icon { flex: none; display: flex; }
+.set-section-icon .ic { width: 1.35em; height: 1.35em; }
+.set-section-chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); margin-right: 4px; }
+.card.set-sections + h3.set-group { margin-top: 18px; }
 
 /* Wine page: notes on other vintages and on the producer's other wines (closed to start with) */
 .wd-related { padding-top: 0.4rem; padding-bottom: 0.4rem; }

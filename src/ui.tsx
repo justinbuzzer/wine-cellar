@@ -496,9 +496,13 @@ export function Fold({ id, title, summary, open, onToggle, className, children }
   );
 }
 
-/** A card's open state, closed to start with. */
-export function useFold(start = false): [boolean, () => void] {
-  const [open, setOpen] = useState(start);
+/** Inside this, cards start open (a Settings section page, which has only a few). */
+export const FoldsStartOpen = createContext(false);
+
+/** A card's open state, closed to start with (open inside FoldsStartOpen). */
+export function useFold(start?: boolean): [boolean, () => void] {
+  const startOpen = useContext(FoldsStartOpen);
+  const [open, setOpen] = useState(start ?? startOpen);
   return [open, () => setOpen((o) => !o)];
 }
 

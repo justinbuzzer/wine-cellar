@@ -1,5 +1,5 @@
-import { Icon } from "../icons";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Icon, type IconName } from "../icons";
+import { Fragment, useMemo, useState } from "react";
 import { href } from "../router";
 import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
 import { msal, signOut } from "../auth";
@@ -9,7 +9,7 @@ import { changeGroupBuy } from "../groupbuys";
 import { isMe, personKey } from "../groupbuymodel";
 import { activeLocations, isActive, placeName, type Location } from "../locations";
 import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Features } from "../prefs";
-import { bottles, Fold, InstallButton, useFold } from "../ui";
+import { bottles, Fold, FoldsStartOpen, InstallButton, useFold } from "../ui";
 import ReaderOff from "./ReaderOff";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
@@ -23,23 +23,94 @@ import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "colours"] as const;
 const HOME_KEYS = ["homeRacks", "homeOverflow"] as const;
 
-/** #/settings, or #/settings/layout to open the storage layout cards. */
+type SectionKey = "cellar" | "storage" | "purchases" | "groupbuys" | "display" | "account";
+
+/**
+ * #/settings lists the sections, each with what it's set to now; #/settings/<section>
+ * opens one, with its cards open. (#/settings/layout, from older links, opens Storage.)
+ */
 export default function Settings({ arg }: { arg?: string }) {
+  const { data } = useWorkbook();
+  const { syncedAt, syncing } = useSyncInfo();
+  const friends = useFriends();
+  const p = data.prefs;
+  const ft = p.features;
+  const sections: { key: SectionKey; icon: IconName; title: string; summary: string }[] = [
+    { key: "cellar", icon: "glass", title: "Your cellar", summary: `${placesSummary(p)} · ${extrasSummary(ft)}` },
+    { key: "storage", icon: "box", title: "Storage", summary: storageSummary(data.layout) },
+    { key: "purchases", icon: "receipt", title: ft.stocktake ? "Purchases and stocktakes" : "Purchases", summary: prefsSummary(p) },
+    ...(ft.groupBuys ? [{ key: "groupbuys" as const, icon: "coin" as const, title: "Group Buys", summary: friendsSummary(friends.length) }] : []),
+    { key: "display", icon: "palette", title: "Display", summary: `${themeLabel(themeChoice())} · ${textSizeLabel(getTextSize()).toLowerCase()} text` },
+    { key: "account", icon: "lock", title: "Account", summary: accountSummary(data.file.name, syncedAt, syncing) },
+  ];
+  const shown = sections.find((x) => x.key === (arg === "layout" ? "storage" : arg));
+
+  if (!shown) {
+    return (
+      <>
+        <h2 className="st-title">Settings</h2>
+        <nav className="card set-sections" aria-label="Settings">
+          {sections.map((x) => (
+            <a key={x.key} className="set-section" href={href(`settings/${x.key}`)}>
+              <span className="set-section-icon" aria-hidden="true"><Icon name={x.icon} /></span>
+              <span className="set-fold-text">
+                <strong>{x.title}</strong>
+                <span className="muted small">{x.summary}</span>
+              </span>
+              <span className="set-section-chev" aria-hidden="true" />
+            </a>
+          ))}
+        </nav>
+
+        <h3 className="set-group">Tools</h3>
+        <section className="card set-tools">
+          <a href={href("help")}><Icon name="note" /> How do I…? →</a>
+          <a href={href("storage")}><Icon name="box" /> Boxes and racks →</a>
+          {ft.stocktake && <a href={href("stocktake")}><Icon name="clipboard" /> Stocktake →</a>}
+          <a href={href("producers")}><Icon name="tag" /> Producer logos →</a>
+          <a href={href("diagnostics")}><Icon name="pulse" /> Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <FoldsStartOpen.Provider value={true}>
+      <a className="back" href={href("settings")}>← Settings</a>
+      <h2 className="st-title">{shown.title}</h2>
+      {shown.key === "cellar" && (
+        <>
+          <PlacesCard />
+          <FeaturesCard />
+        </>
+      )}
+      {shown.key === "storage" && <StorageCards />}
+      {shown.key === "purchases" && <PrefsCard />}
+      {shown.key === "groupbuys" && <FriendsCard />}
+      {shown.key === "display" && (
+        <>
+          <ThemeCard />
+          <TextSizeCard />
+        </>
+      )}
+      {shown.key === "account" && <AccountCard />}
+    </FoldsStartOpen.Provider>
+  );
+}
+
+/** Storage: the boxes and the racks, saved together with Save layout. Box colours change only here. */
+function StorageCards() {
   const { data, putLayout } = useWorkbook();
   const toast = useToast();
   const [f, setF] = useState<Layout>(data.layout);
   const [busy, setBusy] = useState(false);
   const set = (p: Partial<Layout>) => setF({ ...f, ...p });
   const changed = JSON.stringify(f) !== JSON.stringify(data.layout);
-  const layoutFirst = arg === "layout";
-  const [kcOpen, toggleKc] = useFold(layoutFirst);
-  const [homeOpen, toggleHome] = useFold(layoutFirst);
+  const [kcOpen, toggleKc] = useFold();
+  const [homeOpen, toggleHome] = useFold();
   // A card with unsaved changes stays open.
   const kcChanged = KC_KEYS.some((k) => f[k] !== data.layout[k]);
   const homeChanged = HOME_KEYS.some((k) => f[k] !== data.layout[k]);
-  useEffect(() => {
-    if (layoutFirst) document.getElementById("set-kc")?.scrollIntoView({ block: "start" });
-  }, [layoutFirst]);
 
   // Spots that would hold bottles but no longer be in the layout.
   const lost = (["K Cellars", "Home"] as const).flatMap((loc) => strays(data.wines, f, loc).map(([s, n]) => ({ loc, s, n })));
@@ -58,31 +129,9 @@ export default function Settings({ arg }: { arg?: string }) {
   }
 
   const cols = columnLetters(f.kcCols);
-  const ft = data.prefs.features;
   return (
     <>
-      <h2 className="st-title">Settings</h2>
-
-      <h3 className="set-group">Display</h3>
-      <ThemeCard />
-      <TextSizeCard />
-
-      <h3 className="set-group">Your cellar</h3>
-      <PlacesCard />
-      <FeaturesCard />
-
-      <h3 className="set-group">{ft.stocktake ? "Purchases and stocktakes" : "Purchases"}</h3>
-      <PrefsCard />
-
-      {ft.groupBuys && (
-        <>
-          <h3 className="set-group">Group Buys</h3>
-          <FriendsCard />
-        </>
-      )}
-
-      <h3 className="set-group">Storage layout</h3>
-      {isActive("K Cellars") && <Fold id="set-kc" title={`${placeName("K Cellars")} boxes`} summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
+      {isActive("K Cellars") && <Fold title={`${placeName("K Cellars")} boxes`} summary={kcSummary(f, cols)} open={kcOpen || kcChanged} onToggle={toggleKc}>
         <div className="set-fold-extra">
           <span />
           <a href={href("storage")}>View boxes →</a>
@@ -112,7 +161,7 @@ export default function Settings({ arg }: { arg?: string }) {
         <PaintBoxes f={f} cols={cols} onChange={(colours) => set({ colours })} />
       </Fold>}
 
-      {isActive("Home") && <Fold id={isActive("K Cellars") ? undefined : "set-kc"} title={`${placeName("Home")} racks`} summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
+      {isActive("Home") && <Fold title={`${placeName("Home")} racks`} summary={f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}${f.homeOverflow ? " + overflow" : ""}` : "Not set up"} open={homeOpen || homeChanged} onToggle={toggleHome}>
         <Num label="Racks" hint="Rack 1 at the top" value={f.homeRacks} max={MAX_RACKS} onChange={(homeRacks) => set({ homeRacks })} />
         <label className="set-row switch">
           <span>Overflow spot</span>
@@ -133,19 +182,7 @@ export default function Settings({ arg }: { arg?: string }) {
         </p>
       )}
 
-      <h3 className="set-group">Account and data</h3>
-      <AccountCard />
-
-      <h3 className="set-group">Tools</h3>
-      <section className="card set-tools">
-        <a href={href("help")}><Icon name="note" /> How do I…? →</a>
-        <a href={href("storage")}><Icon name="box" /> Boxes and racks →</a>
-        {ft.stocktake && <a href={href("stocktake")}><Icon name="clipboard" /> Stocktake →</a>}
-        <a href={href("producers")}><Icon name="tag" /> Producer logos →</a>
-        <a href={href("diagnostics")}><Icon name="pulse" /> Diagnostics → <span className="muted small">bottle-count check and repair, duplicates</span></a>
-      </section>
-
-      {/* Only while the storage layout has unsaved changes (text size applies straight away). */}
+      {/* Only while the storage layout has unsaved changes (other settings save on their own). */}
       {changed && (
         <div className="save-bar">
           <button className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save layout"}</button>
@@ -157,28 +194,71 @@ export default function Settings({ arg }: { arg?: string }) {
   );
 }
 
+/** "A–F × 8 rows", or null with no grid. */
+const gridText = (f: Layout, cols: string[]) => (hasGrid(f) ? `${cols[0]}–${cols[cols.length - 1]} × ${f.kcRows} row${f.kcRows === 1 ? "" : "s"}` : null);
+
 /** "A–F × 8 rows · top spots · 12 loose", or "Not set up". */
 function kcSummary(f: Layout, cols: string[]): string {
   const parts = [
-    hasGrid(f) ? `${cols[0]}–${cols[cols.length - 1]} × ${f.kcRows} row${f.kcRows === 1 ? "" : "s"}` : null,
+    gridText(f, cols),
     hasGrid(f) && f.kcOverflow ? "top spots" : null,
     f.kcLoose ? `${f.kcLoose} loose` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Not set up";
 }
 
+/** For the Settings list: "A–F × 8 rows · 12 loose · 6 racks", places switched off left out. */
+function storageSummary(f: Layout): string {
+  const parts = [
+    isActive("K Cellars") ? gridText(f, columnLetters(f.kcCols)) : null,
+    isActive("K Cellars") && f.kcLoose ? `${f.kcLoose} loose` : null,
+    isActive("Home") && f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Not set up";
+}
+
+/** "K Cellars · not yet arrived · GST 9% · stocktake every 6 mo" */
+function prefsSummary(p: AppPrefs): string {
+  return [
+    activeLocations().length > 1 ? placeName(p.defaultWhere) : null,
+    p.defaultNya ? "not yet arrived" : null,
+    `GST ${p.gstRate}%`,
+    !p.features.stocktake ? null : p.stocktakeMonths ? `stocktake every ${p.stocktakeMonths} mo` : "no stocktake reminder",
+  ].filter(Boolean).join(" · ");
+}
+
+/** "K Cellars and Home · SGD" */
+const placesSummary = (p: AppPrefs) => [p.storeOn && p.storeName, p.homeOn && p.homeName].filter(Boolean).join(" and ") + ` · ${p.currency}`;
+
+/** "all extras on", "2 extras on", "just the basics" */
+function extrasSummary(ft: Features): string {
+  const keys = Object.keys(FEATURE_LABELS) as (keyof Features)[];
+  const n = keys.filter((k) => ft[k]).length;
+  return n === keys.length ? "all extras on" : n ? `${n} extra${n === 1 ? "" : "s"} on` : "just the basics";
+}
+
+const friendsSummary = (n: number) => (n ? `${n} friend${n === 1 ? "" : "s"}` : "No friends yet");
+
+const when = (t: number) => new Date(t).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** "Wine Knowledge Bank v3 · synced 7 Dec, 10:07 pm" */
+const accountSummary = (file: string, syncedAt: number | null, syncing: boolean) =>
+  `${file.replace(/\.xlsx$/i, "")} · ${syncing ? "reading now…" : syncedAt ? `synced ${when(syncedAt)}` : "this device's copy"}`;
+
 const THEMES: { key: ThemeChoice; label: string }[] = [
   { key: "auto", label: "Automatic" },
   { key: "light", label: "Light" },
   { key: "dark", label: "Dark" },
 ];
+const themeLabel = (c: ThemeChoice) => THEMES.find((t) => t.key === c)?.label ?? "Automatic";
+const textSizeLabel = (k: TextSizeKey) => TEXT_SIZES.find((s) => s.key === k)?.label ?? "Default";
 
 /** Light or dark for this device (Automatic follows the device): applies straight away. */
 function ThemeCard() {
   const [choice, setChoice] = useState<ThemeChoice>(themeChoice());
   const [open, toggle] = useFold();
   return (
-    <Fold title="Theme" summary={THEMES.find((t) => t.key === choice)?.label} open={open} onToggle={toggle}>
+    <Fold title="Theme" summary={themeLabel(choice)} open={open} onToggle={toggle}>
       <div className="seg set-theme" role="radiogroup" aria-label="Theme">
         {THEMES.map((t) => (
           <button
@@ -213,12 +293,7 @@ function PrefsCard() {
   const changed = JSON.stringify(next) !== JSON.stringify(data.prefs);
   const [open, toggle] = useFold();
   const p = data.prefs;
-  const summary = [
-    activeLocations().length > 1 ? placeName(p.defaultWhere) : null,
-    p.defaultNya ? "not yet arrived" : null,
-    `GST ${p.gstRate}%`,
-    !p.features.stocktake ? null : p.stocktakeMonths ? `stocktake every ${p.stocktakeMonths} mo` : "no stocktake reminder",
-  ].filter(Boolean).join(" · ");
+  const summary = prefsSummary(p);
 
   async function save() {
     if (!gstOk) {
@@ -300,7 +375,7 @@ function PlacesCard() {
   const [open, toggle] = useFold();
   const changed = JSON.stringify(f) !== JSON.stringify(placeForm(p));
   const at = (l: Location) => data.wines.reduce((s, w) => s + Math.max(0, (l === "Home" ? w.home : w.kc) ?? 0), 0);
-  const summary = [p.storeOn && p.storeName, p.homeOn && p.homeName].filter(Boolean).join(" and ") + ` · ${p.currency}`;
+  const summary = placesSummary(p);
 
   async function save() {
     if (!f.storeOn && !f.homeOn) return toast({ text: "Keep at least one place.", error: true });
@@ -405,14 +480,10 @@ function FeaturesCard() {
   );
 }
 
-/** Friends in your Group Buys: rename one, or merge two that are the same person. */
-function FriendsCard() {
-  const { data, putGroupBuys } = useWorkbook();
-  const toast = useToast();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const friends = useMemo(() => {
+/** The people in your Group Buys (not you), by name, with their bottles and orders. */
+function useFriends() {
+  const { data } = useWorkbook();
+  return useMemo(() => {
     const m = new Map<string, { key: string; name: string; bottles: number; orders: Set<string> }>();
     for (const r of data.groupBuys) {
       if (!r.person || isMe(r.person)) continue;
@@ -424,6 +495,16 @@ function FriendsCard() {
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [data.groupBuys]);
+}
+
+/** Friends in your Group Buys: rename one, or merge two that are the same person. */
+function FriendsCard() {
+  const { data, putGroupBuys } = useWorkbook();
+  const toast = useToast();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const friends = useFriends();
   const [open, toggle] = useFold();
 
   async function save(oldKey: string) {
@@ -450,7 +531,7 @@ function FriendsCard() {
   }
 
   return (
-    <Fold title="Friends" summary={friends.length ? `${friends.length} friend${friends.length === 1 ? "" : "s"}` : "None yet"} open={open || editing !== null} onToggle={toggle}>
+    <Fold title="Friends" summary={friendsSummary(friends.length)} open={open || editing !== null} onToggle={toggle}>
       {friends.length === 0 ? (
         <p className="muted small">None yet.</p>
       ) : (
@@ -488,9 +569,8 @@ function AccountCard() {
   const { syncedAt, syncing } = useSyncInfo();
   const account = msal.getActiveAccount();
   const isTest = /test/i.test(data.file.name);
-  const when = (t: number) => new Date(t).toLocaleString("en-SG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const [open, toggle] = useFold();
-  const summary = `${data.file.name.replace(/\.xlsx$/i, "")} · ${syncing ? "reading now…" : syncedAt ? `synced ${when(syncedAt)}` : "this device's copy"}`;
+  const summary = accountSummary(data.file.name, syncedAt, syncing);
   return (
     <Fold title="Account" summary={summary} open={open} onToggle={toggle} className="set-account">
       <div className="set-row">
@@ -538,7 +618,7 @@ function TextSizeCard() {
   const [size, setSize] = useState<TextSizeKey>(getTextSize());
   const [open, toggle] = useFold();
   return (
-    <Fold title="Text size" summary={TEXT_SIZES.find((s) => s.key === size)?.label} open={open} onToggle={toggle}>
+    <Fold title="Text size" summary={textSizeLabel(size)} open={open} onToggle={toggle}>
       <div className="text-sizes" role="radiogroup" aria-label="Text size">
         {TEXT_SIZES.map((s) => (
           <button

@@ -47,12 +47,12 @@ function Overview() {
       <a className="back" href={href("cellar")}>← Cellar</a>
       <div className="card-head">
         <h2 className="st-title">Boxes and racks</h2>
-        <a href={href("settings/layout")}>Edit layout</a>
+        <a href={href("settings/storage")}>Edit layout</a>
       </div>
       {none && (
         <section className="card">
           <p>Set up your {activeLocations().map((x) => (x === "Home" ? `${placeName(x)} racks` : `${placeName(x)} boxes`)).join(" and ")} first.</p>
-          <button className="primary" onClick={() => go("settings/layout")}>Open Settings</button>
+          <button className="primary" onClick={() => go("settings/storage")}>Open Settings</button>
         </section>
       )}
 

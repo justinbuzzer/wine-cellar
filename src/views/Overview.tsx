@@ -98,7 +98,7 @@ function ToDo() {
 
   const l = data.layout;
   const uncoloured = hasGrid(l) ? columnLetters(l.kcCols).flatMap((c) => drawnRows(l).map((r) => `${c}${r}`)).filter((x) => !l.colours?.[x]).length : 0;
-  if (uncoloured) items.push({ icon: "palette", text: `${uncoloured} box${uncoloured === 1 ? "" : "es"} without a colour`, go: "Edit layout", to: "settings/layout" });
+  if (uncoloured) items.push({ icon: "palette", text: `${uncoloured} box${uncoloured === 1 ? "" : "es"} without a colour`, go: "Edit layout", to: "settings/storage" });
 
   const noLogo = logos.status === "loading" ? 0 : groups.filter((g) => !logos.get(g.name)).length;
   if (noLogo) items.push({ icon: "tag", text: `${noLogo} producer${noLogo === 1 ? "" : "s"} without a logo`, go: "Logos", to: "producers" });

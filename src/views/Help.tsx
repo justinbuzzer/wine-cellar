@@ -25,16 +25,16 @@ export default function Help() {
     { q: "Pick several wines at once", a: <>In the Cellar, press and hold a wine until it's ticked, then tap others. A bar at the bottom offers what you can do with them.</> },
     { q: "Find where a bottle is", a: <>The wine's page lists where its bottles are ({places}). Tap <b>Map</b> to see the box or rack lit up.</> },
     { q: "Move bottles", a: <>On the wine's page, tap <b>⋯ More › Move</b>{bothPlaces() ? `, between boxes or from ${placeName("K Cellars")} to ${placeName("Home")}` : ""}. For several wines, press and hold them in the Cellar and tap <b>Move</b>.</> },
-    { q: "Set up my boxes or racks", a: <>{go("settings/layout", "Settings › Storage layout")}: say how many boxes or racks you have, and they appear on the map.</> },
-    { q: "Rename a place, or change the currency", a: <>{go("settings", "Settings › Your cellar › Places and currency")}.</> },
-    { q: "Turn on selling, blind tastings and more", a: <>{go("settings", "Settings › Your cellar › Features")}. Each switch shows or hides that part of the app.</> },
+    { q: "Set up my boxes or racks", a: <>{go("settings/storage", "Settings › Storage")}: say how many boxes or racks you have, and they appear on the map.</> },
+    { q: "Rename a place, or change the currency", a: <>{go("settings/cellar", "Settings › Your cellar › Places and currency")}.</> },
+    { q: "Turn on selling, blind tastings and more", a: <>{go("settings/cellar", "Settings › Your cellar › Features")}. Each switch shows or hides that part of the app.</> },
     ft.selling && { q: "Sell bottles", a: <>On the wine's page tap <b>Sell</b>, or tap the coin at the top of the Cellar. Sale lists are under Wine list › Sale lists.</> },
     ft.reserving && { q: "Hold bottles for a tasting", a: <>On the wine's page, tap <b>⋯ More › Reserve</b>. The tasting's page has a pull list to fetch them.</> },
     ft.blind && { q: "Taste blind", a: <>Start a note with the blind button beside the wine search. Fill in your guesses, then reveal the wine later.</> },
     ft.stocktake && { q: "Count my bottles", a: <>{go("stocktake", "Stocktake")}, under Settings › Tools: count box by box, then review the differences.</> },
     ft.groupBuys && { q: "Split a purchase with friends", a: <>In <b>＋ Add</b>, switch on <b>Group Buy</b> and say who gets how many. The Group Buys tab tracks what's owed and handed over.</> },
     { q: "Where is my data?", a: <>In a spreadsheet in your own OneDrive ({data.file.name}). Only you can see it, and you can open it in Excel too. This device also keeps a copy so the app opens without a connection.</> },
-    { q: "Put the app on my phone's home screen", a: <>Open it in your phone's browser, then use the browser's <b>Add to Home Screen</b>. Settings › Account has an <b>Install</b> button where the browser allows it.</> },
+    { q: "Put the app on my phone's home screen", a: <>Open it in your phone's browser, then use the browser's <b>Add to Home Screen</b>. {go("settings/account", "Settings › Account")} has an <b>Install</b> button where the browser allows it.</> },
   ];
 
   return (
