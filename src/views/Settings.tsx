@@ -9,7 +9,7 @@ import { changeGroupBuy } from "../groupbuys";
 import { isMe, personKey } from "../groupbuymodel";
 import { activeLocations, isActive, placeName, type Location } from "../locations";
 import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Features } from "../prefs";
-import { bottles, Fold, FoldsStartOpen, InstallButton, useFold } from "../ui";
+import { bottles, Fold, FoldsStartOpen, InstallRow, useFold } from "../ui";
 import ReaderOff from "./ReaderOff";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
@@ -587,6 +587,7 @@ function AccountCard() {
         <span>Last read from OneDrive</span>
         <span className="muted small">{syncing ? "Reading now…" : syncedAt ? when(syncedAt) : "Showing this device's saved copy"}</span>
       </div>
+      <InstallRow />
       <ReaderOff plain />
       <div className="actions">
         <button disabled={syncing} onClick={() => void refresh()}>⟳ Refresh now</button>
@@ -599,7 +600,6 @@ function AccountCard() {
         >
           Start afresh
         </button>
-        <InstallButton />
       </div>
       <p className="muted small set-note">
         Start afresh clears the copy this device keeps for offline use, then reloads it from OneDrive. Your workbook isn't changed.

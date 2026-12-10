@@ -34,7 +34,7 @@ export default function Help() {
     ft.stocktake && { q: "Count my bottles", a: <>{go("stocktake", "Stocktake")}, under Settings › Tools: count box by box, then review the differences.</> },
     ft.groupBuys && { q: "Split a purchase with friends", a: <>In <b>＋ Add</b>, switch on <b>Group Buy</b> and say who gets how many. The Group Buys tab tracks what's owed and handed over.</> },
     { q: "Where is my data?", a: <>In a spreadsheet in your own OneDrive ({data.file.name}). Only you can see it, and you can open it in Excel too. This device also keeps a copy so the app opens without a connection.</> },
-    { q: "Put the app on my phone's home screen", a: <>Open it in your phone's browser, then use the browser's <b>Add to Home Screen</b>. {go("settings/account", "Settings › Account")} has an <b>Install</b> button where the browser allows it.</> },
+    { q: "Put the app on my phone's home screen", a: <>Open it in your phone's browser, then use the browser's <b>Add to Home Screen</b>. {go("settings/account", "Settings › Account")} shows how on that device, with an <b>Install app</b> button where the browser offers one.</> },
   ];
 
   return (

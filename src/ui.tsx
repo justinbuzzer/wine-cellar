@@ -387,16 +387,18 @@ export function restoreListPosition(page: string, selector: string | null): void
   window.setTimeout(() => el.classList.remove("flash"), 1800);
 }
 
-// ---- Install as an app (Android / desktop Chrome and Edge) --------------------
-// The browser offers installation via a "beforeinstallprompt" event, which can
-// fire before React starts, so it's caught as soon as this module loads.
-// iPhone/iPad have no such event: there it's Share → Add to Home Screen.
+// ---- Install as an app ----------------------------------------------------------
+// Chrome and Edge offer installation via a "beforeinstallprompt" event, which can
+// fire before React starts, so it's caught as soon as this module loads. They stay
+// quiet once the app is installed; iPhone/iPad never offer it (Share → Add to Home
+// Screen there). The Install row says which applies on this device.
 
 interface InstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 let installPrompt: InstallPromptEvent | null = null;
+let installedNow = false;
 const installListeners = new Set<() => void>();
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
@@ -405,33 +407,62 @@ window.addEventListener("beforeinstallprompt", (e) => {
 });
 window.addEventListener("appinstalled", () => {
   installPrompt = null;
+  installedNow = true;
   installListeners.forEach((l) => l());
 });
 
-export function InstallButton() {
-  const [available, setAvailable] = useState(!!installPrompt);
+/** Running as the installed app (home screen or app window), not in a browser tab. */
+const inInstalledApp = () =>
+  window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+const onIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+const INSTALL_TEXT = {
+  app: "Installed: you're using it",
+  installed: "Installed",
+  ios: "Share, then Add to Home Screen",
+  other: "Installed, or install from the browser's menu",
+} as const;
+
+/** "App on this device": an Install button when the browser offers one, otherwise what applies here. */
+export function InstallRow() {
+  const [offer, setOffer] = useState(!!installPrompt);
+  const [installed, setInstalled] = useState(installedNow);
   useEffect(() => {
-    const l = () => setAvailable(!!installPrompt);
+    const l = () => {
+      setOffer(!!installPrompt);
+      setInstalled(installedNow);
+    };
     installListeners.add(l);
+    // Chrome can tell whether this app is installed (manifest "related_applications").
+    const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> };
+    nav.getInstalledRelatedApps?.().then((apps) => apps.length > 0 && setInstalled(true)).catch(() => {});
     return () => {
       installListeners.delete(l);
     };
   }, []);
-  if (!available) return null;
+  const state = inInstalledApp() ? "app" : offer ? "offer" : installed ? "installed" : onIos() ? "ios" : "other";
   return (
-    <button
-      className="link"
-      onClick={async () => {
-        const p = installPrompt;
-        if (!p) return;
-        await p.prompt();
-        await p.userChoice;
-        installPrompt = null;
-        setAvailable(false);
-      }}
-    >
-      Install app
-    </button>
+    <div className="set-row">
+      <span>App on this device</span>
+      {state === "offer" ? (
+        <button
+          className="link"
+          onClick={async () => {
+            const p = installPrompt;
+            if (!p) return;
+            await p.prompt();
+            const { outcome } = await p.userChoice;
+            installPrompt = null;
+            setOffer(false);
+            if (outcome === "accepted") setInstalled(true);
+          }}
+        >
+          Install app
+        </button>
+      ) : (
+        <span className="muted small">{INSTALL_TEXT[state]}</span>
+      )}
+    </div>
   );
 }
 
