@@ -56,7 +56,8 @@ function useGroupWrite() {
 }
 
 // Kept while you move around: the tab, and which orders' and people's cards are open.
-let tab: "orders" | "people" = "orders";
+// Orders holds the buys still in progress; History the finished ones.
+let tab: "orders" | "people" | "history" = "orders";
 let openOrders = new Set<string>();
 let openPeople = new Set<string>();
 
@@ -78,8 +79,17 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
   const orders = useMemo(() => groupOrders(data.groupBuys), [data.groupBuys]);
   const fs = useMemo(() => friends(orders), [orders]);
   const t = totals(orders);
-  const [which, setWhich] = useState(() => (focusPerson ? (tab = "people") : focusOrder ? (tab = "orders") : tab));
+  // A buy finished while you're on this page stays under Orders until you leave, so it doesn't vanish mid-tap.
+  const [stayed] = useState(() => new Set(orders.filter((o) => !o.done).map((o) => o.id)));
+  const current = orders.filter((o) => !o.done || stayed.has(o.id));
+  const past = orders.filter((o) => o.done && !stayed.has(o.id));
+  const [which, setWhich] = useState(() => {
+    if (focusPerson) return (tab = "people");
+    if (focusOrder) return (tab = past.some((o) => o.id === focusOrder) ? "history" : "orders");
+    return tab;
+  });
   const pick = (w: typeof tab) => setWhich((tab = w));
+  const shown = which === "history" && past.length === 0 ? "orders" : which;
   const [openO, toggleO] = useToggleSet(
     () => (focusOrder ? (openOrders = new Set([...openOrders, focusOrder])) : openOrders),
     (n) => (openOrders = n),
@@ -97,7 +107,7 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
   return (
     <>
       {/* One row: what you're owed, what's to hand over, Orders / People, and + New. */}
-      <div className="gb-bar">
+      <div className={`gb-bar${past.length > 0 ? " three" : ""}`}>
         {orders.length > 0 && (
           <>
             <span className="gb-stat" title="Owed to you by friends who haven't paid">
@@ -109,8 +119,11 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
               <i>to hand over</i>
             </span>
             <div className="seg gb-tabs" role="group" aria-label="Show">
-              <button className={which === "orders" ? "on" : ""} onClick={() => pick("orders")}>Orders</button>
-              <button className={which === "people" ? "on" : ""} onClick={() => pick("people")}>People</button>
+              <button className={shown === "orders" ? "on" : ""} onClick={() => pick("orders")}>Orders</button>
+              <button className={shown === "people" ? "on" : ""} onClick={() => pick("people")}>People</button>
+              {past.length > 0 && (
+                <button className={shown === "history" ? "on" : ""} onClick={() => pick("history")}>History</button>
+              )}
             </div>
           </>
         )}
@@ -122,8 +135,12 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
         <section className="card">
           <p>No Group Buys yet. Use <strong>+ New Group Buy</strong> (or turn on "Group Buy" in Add purchase) to split an order with friends.</p>
         </section>
-      ) : which === "orders" ? (
-        orders.map((o) => {
+      ) : shown === "orders" || shown === "history" ? (
+        (shown === "orders" ? current : past).length === 0 ? (
+          <section className="card">
+            <p className="muted">No Group Buys in progress.</p>
+          </section>
+        ) : (shown === "orders" ? current : past).map((o) => {
           const isOpen = openO.has(o.id);
           return (
             <section key={o.id} id={`gb-o-${o.id}`} className={`card gb-order gb-person-card${isOpen ? " open" : ""}`}>
@@ -132,7 +149,7 @@ function Overview({ focusOrder, focusPerson }: { focusOrder?: string; focusPerso
                   <strong>{orderTitle(o)}</strong>
                   <span className="muted small">{[o.name ? o.merchant : "", fmtShort(o.date), money(o.total)].filter(Boolean).join(" · ")}</span>
                 </span>
-                {o.done ? (
+                {shown === "history" ? null : o.done ? (
                   <span className="gb-alldone">✓ All done</span>
                 ) : (
                   <span className="gb-counts">

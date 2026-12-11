@@ -694,6 +694,12 @@ button.compare-btn { letter-spacing: 0; padding: 0 12px; font-size: 0.88rem; fle
 .gb-bar .gb-tabs button { flex: none; padding: 6px 8px; font-size: 0.85em; }
 .gb-bar .gb-new { flex: none; white-space: nowrap; padding: 6px 10px; font-size: 0.85em; }
 .gb-bar > .gb-new:only-child { margin-left: auto; }
+/* Three tabs (Orders, People, History) don't fit beside the totals on a phone: they get a row of their own. */
+@media (max-width: 440px) {
+  .gb-bar.three .gb-tabs { order: 3; flex: 1 0 100%; margin: 0; }
+  .gb-bar.three .gb-tabs button { flex: 1; }
+  .gb-bar.three .gb-new { margin-left: auto; }
+}
 /* An order's card opens in place (like a person's). */
 .gb-order-row .gb-chev { flex: none; align-self: center; }
 /* The name takes the spare space, so the counts always sit against the right edge (and line up). */
