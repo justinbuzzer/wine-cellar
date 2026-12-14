@@ -20,8 +20,8 @@ import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 
-const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "colours"] as const;
-const HOME_KEYS = ["homeRacks", "homeOverflow"] as const;
+const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "colours", "boxSize", "looseSize"] as const;
+const HOME_KEYS = ["homeRacks", "homeOverflow", "rackSize"] as const;
 
 type SectionKey = "cellar" | "storage" | "purchases" | "groupbuys" | "display" | "account";
 
@@ -157,6 +157,9 @@ function StorageCards() {
           max={MAX_LOOSE}
           onChange={(kcLoose) => set({ kcLoose })}
         />
+        <Num label="Bottles per box" hint="Bordeaux size" value={f.boxSize} max={200} onChange={(boxSize) => set({ boxSize })} />
+        {f.kcLoose > 0 && <Num label="Bottles per loose box" hint="Bordeaux size" value={f.looseSize} max={200} onChange={(looseSize) => set({ looseSize })} />}
+        <OwnSizes f={f} loc="K Cellars" />
 
         <PaintBoxes f={f} cols={cols} onChange={(colours) => set({ colours })} />
       </Fold>}
@@ -167,6 +170,8 @@ function StorageCards() {
           <span>Overflow spot</span>
           <input type="checkbox" checked={f.homeOverflow} onChange={(e) => set({ homeOverflow: e.target.checked })} />
         </label>
+        {f.homeRacks > 0 && <Num label="Bottles per rack" hint={f.rackSize ? "Bordeaux size" : "not set"} value={f.rackSize} max={500} onChange={(rackSize) => set({ rackSize })} />}
+        <OwnSizes f={f} loc="Home" />
         {f.homeRacks > 0 && (
           <div className="chips preview-chips">
             {Array.from({ length: f.homeRacks }, (_, i) => <span key={i} className="chip">{rackSpot(i + 1)}</span>)}
@@ -707,6 +712,24 @@ function PaintBoxes({ f, cols, onChange }: { f: Layout; cols: string[]; onChange
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Boxes or racks with a size of their own (set on their page, or learned from Full), each a link to change it. */
+function OwnSizes({ f, loc }: { f: Layout; loc: "K Cellars" | "Home" }) {
+  const own = Object.entries(f.sizes ?? {})
+    .filter(([s]) => (loc === "Home" ? /^Rack \d+$/.test(s) : !/^Rack \d+$/.test(s)))
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  if (!own.length) return null;
+  return (
+    <div className="set-row">
+      <span>Own sizes</span>
+      <span className="chips">
+        {own.map(([s, n]) => (
+          <a key={s} className="chip-btn" href={href(`storage/${loc === "Home" ? "home" : "kc"}/${encodeURIComponent(s)}`)}>{s} · {n}</a>
+        ))}
+      </span>
     </div>
   );
 }

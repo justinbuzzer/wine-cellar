@@ -29,6 +29,14 @@ export interface Layout {
   names: Record<string, string>;
   /** Your boxes' colours, e.g. { C2: "burgundy" } (one "K Cellars box colours" row). Loose boxes are brown unless set. */
   colours: Record<string, BoxColour>;
+  /** How many Bordeaux-size bottles a K Cellars box usually holds (0 = not set). See space.ts. */
+  boxSize: number;
+  /** The same for a loose box. */
+  looseSize: number;
+  /** The same for a Home rack. */
+  rackSize: number;
+  /** Boxes and racks that hold a different number, e.g. { "Rack 8": 18 }: set by hand, or learned when you mark one full. */
+  sizes: Record<string, number>;
 }
 
 /** The colours your K Cellars boxes come in. */
@@ -40,6 +48,23 @@ export const BOX_COLOURS: { key: BoxColour; label: string }[] = [
   { key: "brown", label: "Brown" },
 ];
 const COLOURS_KEY = "K Cellars box colours";
+const SIZES_KEY = "Box and rack sizes";
+
+/** "Rack 8: 18, A1: 13.5" → { "Rack 8": 18, A1: 13.5 }. */
+function parseSizes(v: Cell | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const part of String(v ?? "").split(/[,;\n]+/)) {
+    const m = /^\s*(.+?)\s*[:=]\s*([\d.]+)\s*$/.exec(part);
+    const n = m ? Number(m[2]) : NaN;
+    if (m && n > 0) out[normSpot(m[1])] = Math.round(n * 10) / 10;
+  }
+  return out;
+}
+const formatSizes = (s: Record<string, number>) =>
+  Object.entries(s)
+    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([k, n]) => `${k}: ${n}`)
+    .join(", ");
 
 /** "A1: Black, C2: Burgundy" (as it reads in the settings sheet) → { A1: "black", C2: "burgundy" }. */
 function parseColours(v: Cell | undefined): Record<string, BoxColour> {
@@ -69,6 +94,7 @@ export const colourLabel = (c: BoxColour | null) => (c ? BOX_COLOURS.find((x) =>
 
 export const DEFAULT_LAYOUT: Layout = {
   kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true, names: {}, colours: {},
+  boxSize: 12, looseSize: 12, rackSize: 0, sizes: {},
 };
 
 /** The settings row that holds a box's name. */
@@ -80,7 +106,7 @@ export const MAX_ROWS = 20;
 export const MAX_LOOSE = 60;
 export const MAX_RACKS = 20;
 
-const KEYS: Record<Exclude<keyof Layout, "names" | "colours">, string> = {
+const KEYS: Record<Exclude<keyof Layout, "names" | "colours" | "sizes">, string> = {
   kcCols: "K Cellars columns",
   kcRows: "K Cellars rows",
   kcRow1: "K Cellars row 1 is at the",
@@ -88,6 +114,9 @@ const KEYS: Record<Exclude<keyof Layout, "names" | "colours">, string> = {
   kcLoose: "K Cellars loose boxes",
   homeRacks: "Home fridge racks",
   homeOverflow: "Home fridge overflow",
+  boxSize: "K Cellars bottles per box",
+  looseSize: "K Cellars bottles per loose box",
+  rackSize: "Home bottles per rack",
 };
 
 const yes = (v: Cell | undefined) => /^(yes|y|true|1|on)$/i.test(String(v ?? "").trim());
@@ -112,6 +141,10 @@ export function layoutFromRows(rows: Record<string, Cell>[]): Layout {
         .filter((x): x is [string, string] => !!x[0] && !!x[1]),
     ),
     colours: parseColours(v.get(COLOURS_KEY.toLowerCase())),
+    boxSize: has("boxSize") ? int(get("boxSize"), 200) : DEFAULT_LAYOUT.boxSize,
+    looseSize: has("looseSize") ? int(get("looseSize"), 200) : DEFAULT_LAYOUT.looseSize,
+    rackSize: has("rackSize") ? int(get("rackSize"), 500) : DEFAULT_LAYOUT.rackSize,
+    sizes: parseSizes(v.get(SIZES_KEY.toLowerCase())),
   };
 }
 
@@ -126,6 +159,10 @@ export function layoutRows(l: Layout): [string, Cell][] {
     [KEYS.homeRacks, l.homeRacks],
     [KEYS.homeOverflow, l.homeOverflow ? "Yes" : "No"],
     [COLOURS_KEY, formatColours(l.colours ?? {})],
+    [KEYS.boxSize, l.boxSize],
+    [KEYS.looseSize, l.looseSize],
+    [KEYS.rackSize, l.rackSize],
+    [SIZES_KEY, formatSizes(l.sizes ?? {})],
   ];
 }
 
@@ -286,7 +323,7 @@ export function changeSpots(text: Cell | undefined, before: number, after: numbe
 
 export const spotText = (w: Pick<Wine, "kcSpots" | "homeSpots">, loc: Location) => (loc === "Home" ? w.homeSpots : w.kcSpots);
 export const countAt = (w: Pick<Wine, "kc" | "home">, loc: Location) => Math.max(0, (loc === "Home" ? w.home : w.kc) ?? 0);
-const onOrder = (w: Pick<Wine, "status">) => (w.status ?? "").trim().toUpperCase() === "NYA";
+export const onOrder = (w: Pick<Wine, "status">) => (w.status ?? "").trim().toUpperCase() === "NYA";
 
 export function placementOf(w: Wine, loc: Location): Placement {
   return parseSpots(spotText(w, loc), countAt(w, loc));

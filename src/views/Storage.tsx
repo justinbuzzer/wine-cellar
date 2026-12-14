@@ -1,19 +1,20 @@
 import { activeLocations, isActive, placeName } from "../locations";
 import { Icon } from "../icons";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { saveBoxName } from "../settings";
+import { saveBoxName, saveLayout } from "../settings";
+import { bottleShape, freeLabel, learnedSize, SHAPE_LABEL, spaceOf, usedBySpot, type Shape } from "../space";
 import { shortName, type Wine } from "../data";
 import { moveBottles } from "../inventory";
 import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
   columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, placementOf, rackSpot, sourcesOf, sourceLabel, spotName, boxName, isLooseSpot,
-  sourceKey, spotTotals, strays, topSpot, winesIn, boxColour,
+  sourceKey, spotTotals, spotsFor, strays, topSpot, winesIn, boxColour,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { startStocktake, useStocktake } from "../stocktake";
 import { LOC_SLUG, newStocktake } from "../stocktakemodel";
-import { bottles, Modal, TypeDot, useLongPress, useToast } from "../ui";
+import { bottles, FillBar, Modal, TypeDot, useLongPress, useToast } from "../ui";
 import { MoveSheet } from "./SpotPicker";
 
 const SLUG: Record<Location, string> = { "K Cellars": "kc", Home: "home" };
@@ -33,16 +34,29 @@ function Overview() {
   const l = data.layout;
   const kc = useMemo(() => spotTotals(data.wines, "K Cellars"), [data.wines]);
   const home = useMemo(() => spotTotals(data.wines, "Home"), [data.wines]);
+  const kcUsed = useMemo(() => usedBySpot(data.wines, "K Cellars"), [data.wines]);
+  const homeUsed = useMemo(() => usedBySpot(data.wines, "Home"), [data.wines]);
   const cols = columnLetters(l.kcCols);
-  // The column letters and row numbers name each box, so a box shows just its bottles.
+  // The column letters and row numbers name each box, so a box shows just its bottles, and a bar for how full it is.
   const cell = (s: string, cls = "") => {
     const n = kc.bySpot.get(s);
+    const sp = spaceOf(l, kcUsed, s);
     return (
-      <a key={s} className={`spot-cell${cls}${n ? "" : " empty"}${boxColour(l, s) ? ` bx-${boxColour(l, s)}` : ""}`} href={spotHref("K Cellars", s)} aria-label={`${spotName(s)}: ${bottles(n ?? 0)}`} title={spotName(s)}>
+      <a key={s} className={`spot-cell${cls}${n ? "" : " empty"}${sp.full ? " full" : ""}${boxColour(l, s) ? ` bx-${boxColour(l, s)}` : ""}`} href={spotHref("K Cellars", s)} aria-label={`${spotName(s)}: ${bottles(n ?? 0)}${freeLabel(sp) ? `, ${freeLabel(sp)}` : ""}`} title={`${spotName(s)}${freeLabel(sp) ? ` · ${freeLabel(sp)}` : ""}`}>
         {n ? <small>{n}</small> : null}
+        <FillBar sp={sp} />
       </a>
     );
   };
+  /** Boxes or racks with room, the emptiest first. */
+  const roomIn = (loc: Location, used: typeof kcUsed) =>
+    spotsFor(l, loc)
+      .map((s) => ({ s, sp: spaceOf(l, used, s) }))
+      .filter((x) => x.sp.size !== null && !x.sp.full)
+      .sort((a, b) => (b.sp.free ?? 0) - (a.sp.free ?? 0));
+  const kcRoom = roomIn("K Cellars", kcUsed);
+  const kcFull = spotsFor(l, "K Cellars").filter((s) => spaceOf(l, kcUsed, s).full).length;
+  const homeFull = spotsFor(l, "Home").filter((s) => spaceOf(l, homeUsed, s).full).length;
   const none = !isSetUp(l, "K Cellars") && !isSetUp(l, "Home");
 
   return (
@@ -63,7 +77,7 @@ function Overview() {
         <section className="card">
           <div className="card-head">
             <h2>{placeName("K Cellars")}</h2>
-            <span className="muted small">{bottles([...kc.bySpot.values()].reduce((a, b) => a + b, 0))} in boxes</span>
+            <span className="muted small">{bottles([...kc.bySpot.values()].reduce((a, b) => a + b, 0))} in boxes{kcFull ? ` · ${kcFull} full` : ""}</span>
           </div>
           {hasGrid(l) && (
             <div className="spot-grid" style={{ gridTemplateColumns: `28px repeat(${cols.length}, minmax(0, 1fr))` }}>
@@ -86,8 +100,19 @@ function Overview() {
               <div className="chips">
                 {Array.from({ length: l.kcLoose }, (_, i) => {
                   const s = looseSpot(i + 1);
-                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)}{kc.bySpot.get(s) ? <> · <b>{kc.bySpot.get(s)}</b></> : null}</a>;
+                  const fl = freeLabel(spaceOf(l, kcUsed, s));
+                  return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)}{kc.bySpot.get(s) ? <> · <b>{kc.bySpot.get(s)}</b></> : null}{fl ? <span className="muted"> · {fl}</span> : null}</a>;
                 })}
+              </div>
+            </>
+          )}
+          {kcRoom.length > 0 && (
+            <>
+              <h3 className="spot-sub">Space in</h3>
+              <div className="chips">
+                {kcRoom.map(({ s, sp }) => (
+                  <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{s} · {freeLabel(sp)}</a>
+                ))}
               </div>
             </>
           )}
@@ -99,15 +124,20 @@ function Overview() {
         <section className="card">
           <div className="card-head">
             <h2>{placeName("Home")}</h2>
-            <span className="muted small">{bottles([...home.bySpot.values()].reduce((a, b) => a + b, 0))} on racks</span>
+            <span className="muted small">{bottles([...home.bySpot.values()].reduce((a, b) => a + b, 0))} on racks{homeFull ? ` · ${homeFull} full` : ""}</span>
           </div>
           <div className="spot-racks">
-            {[...Array.from({ length: l.homeRacks }, (_, i) => rackSpot(i + 1)), ...(l.homeOverflow ? [HOME_OVERFLOW] : [])].map((s) => (
-              <a key={s} className={`spot-cell${s === HOME_OVERFLOW ? " top" : ""}${home.bySpot.get(s) ? "" : " empty"}`} href={spotHref("Home", s)}>
-                <span>{s}</span>
-                {home.bySpot.get(s) ? <small>{home.bySpot.get(s)}</small> : null}
-              </a>
-            ))}
+            {[...Array.from({ length: l.homeRacks }, (_, i) => rackSpot(i + 1)), ...(l.homeOverflow ? [HOME_OVERFLOW] : [])].map((s) => {
+              const sp = spaceOf(l, homeUsed, s);
+              return (
+                <a key={s} className={`spot-cell${s === HOME_OVERFLOW ? " top" : ""}${home.bySpot.get(s) ? "" : " empty"}${sp.full ? " full" : ""}`} href={spotHref("Home", s)}>
+                  <span>{s}</span>
+                  {home.bySpot.get(s) ? <small>{home.bySpot.get(s)}</small> : null}
+                  {freeLabel(sp) && <em className="spot-free">{freeLabel(sp)}</em>}
+                  <FillBar sp={sp} />
+                </a>
+              );
+            })}
           </div>
           <Extras loc="Home" unplaced={home.unplaced} unplacedWines={home.unplacedWines} />
         </section>
@@ -205,6 +235,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
         <h2 className="st-title">{title}</h2>
         <span className="muted small">{bottles(total)} · {here.length} wine{here.length === 1 ? "" : "s"}</span>
       </div>
+      {spot !== null && <SpaceRow loc={loc} spot={spot} />}
       {isLooseSpot(spot) && loc === "K Cellars" && (renaming === null ? (
         <button type="button" className="link small box-rename" onClick={() => setRenaming(boxName(spot))}>
           <Icon name="edit" /> {boxName(spot) ? "Rename" : "Name this box"}
@@ -306,6 +337,95 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
  * Filling a box: find a wine and tap it to add it to the list (how many and
  * where from can be changed on the list), keep going, then put them all in at once.
  */
+/**
+ * How full this box or rack is, counted in Bordeaux-size bottles (a Champagne or
+ * Burgundy bottle takes more room), with Full to say it's full now (it learns its
+ * size from what's in it) and Size to set its own.
+ */
+function SpaceRow({ loc, spot }: { loc: Location; spot: string }) {
+  const { data, putLayout } = useWorkbook();
+  const toast = useToast();
+  const used = useMemo(() => usedBySpot(data.wines, loc), [data.wines, loc]);
+  const shapes = useMemo(() => {
+    const m = new Map<Shape, number>();
+    for (const { wine, n } of winesIn(data.wines, loc, spot)) m.set(bottleShape(wine), (m.get(bottleShape(wine)) ?? 0) + n);
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }, [data.wines, loc, spot]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (/ top$/.test(spot) || spot === HOME_OVERFLOW) return null;
+  const sp = spaceOf(data.layout, used, spot);
+  const room = Math.round(sp.room * 10) / 10;
+
+  async function saveSize(n: number | null, text: string) {
+    const sizes = { ...data.layout.sizes };
+    if (n && n > 0) sizes[spot] = Math.round(n * 10) / 10;
+    else delete sizes[spot];
+    const layout = { ...data.layout, sizes };
+    setBusy(true);
+    try {
+      await saveLayout(data.file.id, layout);
+      putLayout(layout);
+      toast({ text });
+      setEditing(null);
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-row">
+      <div className="space-line">
+        <span>
+          {sp.size === null
+            ? `${room} Bordeaux-size spaces used`
+            : sp.full
+              ? <><b>Full</b> · {room > sp.size ? <>{room} spaces used, more than the usual {sp.size}</> : <>{room} of {sp.size} spaces</>}</>
+              : <><b>About {sp.free} free</b> · {room} of {sp.size} spaces</>}
+        </span>
+        {editing === null && (
+          <span className="space-actions">
+            {!sp.full && sp.bottles > 0 && (
+              <button type="button" className="small" disabled={busy} onClick={() => void saveSize(learnedSize(sp), `${spot} is full. It holds about ${learnedSize(sp)} Bordeaux-size bottles.`)}>
+                Full
+              </button>
+            )}
+            <button type="button" className="link small" onClick={() => setEditing(sp.size === null ? "" : String(sp.size))}>Size</button>
+          </span>
+        )}
+      </div>
+      {sp.size !== null && <FillBar sp={sp} />}
+      {shapes.length > 0 && shapes.some(([s]) => s !== "bordeaux") && (
+        <p className="muted small space-shapes">{shapes.map(([s, n]) => `${n} ${SHAPE_LABEL[s]}`).join(" · ")}</p>
+      )}
+      {editing !== null && (
+        <div className="split-new">
+          <input
+            value={editing}
+            autoFocus
+            inputMode="decimal"
+            aria-label={`Bordeaux-size bottles ${spot} holds`}
+            placeholder="Bordeaux-size bottles"
+            onChange={(e) => setEditing(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setEditing(null);
+            }}
+          />
+          <button type="button" className="primary small" disabled={busy || !(Number(editing) > 0)} onClick={() => void saveSize(Number(editing), `${spot} holds ${Number(editing)} Bordeaux-size bottles.`)}>
+            Save
+          </button>
+          {sp.own && (
+            <button type="button" className="link small" disabled={busy} onClick={() => void saveSize(null, `${spot} uses the usual size again.`)}>Usual size</button>
+          )}
+          <button type="button" className="link" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClose: () => void }) {
   const { data, putWine } = useWorkbook();
   const toast = useToast();

@@ -578,6 +578,18 @@ a.chip-btn { text-decoration: none; color: inherit; }
 .chip.dashed { border-style: dashed; }
 .preview-chips { margin-top: 8px; }
 .spot-actions { margin: 0 0 10px; }
+/* How full a box or rack is: a thin gold bar along its bottom; a full one is dimmed. */
+.spot-fill { display: block; width: 78%; height: 3px; margin-top: 3px; border-radius: 2px; background: rgba(128, 128, 128, 0.3); overflow: hidden; }
+.spot-fill b { display: block; height: 100%; background: var(--gold); }
+.spot-cell.full { opacity: 0.6; }
+.spot-cell .spot-free { font-style: normal; font-size: 0.68rem; color: var(--muted); }
+.spot-cell[class*="bx-"] .spot-fill { background: rgba(243, 236, 226, 0.22); }
+.space-row { margin: 0 0 12px; }
+.space-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.space-actions { display: flex; align-items: center; gap: 8px; }
+.space-row > .spot-fill { width: 100%; height: 4px; margin-top: 6px; }
+.space-shapes { margin: 4px 0 0; }
+.space-row .split-new { margin-top: 8px; }
 .spot-list { margin-bottom: 10px; }
 .spot-row { text-decoration: none; color: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .spot-row.pick { cursor: pointer; }

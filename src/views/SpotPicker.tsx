@@ -6,10 +6,11 @@ import { href } from "../router";
 import { saveLayout } from "../settings";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, MAX_LOOSE, rackSpot, sourceKey, sourceLabel, sourcesOf,
-  spotName, spotTotals, topSpot, type Source,
+  spotName, spotTotals, spotsFor, topSpot, type Source,
 } from "../spots";
+import { freeLabel, sizeOf, spaceOf, usedBySpot } from "../space";
 import { describeError, useWorkbook } from "../store";
-import { bottles, Modal, useToast } from "../ui";
+import { bottles, FillBar, Modal, useToast } from "../ui";
 
 /** Picker value meaning "a new loose box" (L + next number), created on save. */
 export const NEW_LOOSE = "__new_loose__";
@@ -34,14 +35,33 @@ export function SpotSelect({
 }: { loc: Location; value: string | null; onChange: (s: string | null) => void; allowNew?: boolean; label?: string }) {
   const { data } = useWorkbook();
   const l = data.layout;
+  const used = useMemo(() => usedBySpot(data.wines, loc), [data.wines, loc]);
   if (!isSetUp(l, loc)) return null;
   const cols = columnLetters(l.kcCols);
+  // With sizes known: the boxes with space first ("B1 · 3 free"), then the full ones.
+  const sized = spotsFor(l, loc).filter((s) => sizeOf(l, s) !== null);
+  const text = (s: string) => {
+    const fl = freeLabel(spaceOf(l, used, s));
+    return fl ? `${spotName(s)} · ${fl}` : spotName(s);
+  };
+  const withSpace = sized.filter((s) => !spaceOf(l, used, s).full);
+  const full = sized.filter((s) => spaceOf(l, used, s).full);
   return (
     <label className="field spot-select">
       <span>{loc === "Home" ? "Rack" : "Box"} at {placeName(loc)}</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={label}>
         <option value="">Not placed yet</option>
-        {loc === "Home" ? (
+        {sized.length > 0 ? (
+          <>
+            {loc === "K Cellars" && hasGrid(l) && l.kcOverflow && (
+              <optgroup label="Overflow on top">{cols.map((c) => <option key={c} value={topSpot(c)}>{topSpot(c)}</option>)}</optgroup>
+            )}
+            {withSpace.length > 0 && <optgroup label="With space">{withSpace.map((s) => <option key={s} value={s}>{text(s)}</option>)}</optgroup>}
+            {full.length > 0 && <optgroup label="Full">{full.map((s) => <option key={s} value={s}>{text(s)}</option>)}</optgroup>}
+            {loc === "Home" && l.homeOverflow && <option value={HOME_OVERFLOW}>{HOME_OVERFLOW}</option>}
+            {loc === "K Cellars" && allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(l.kcLoose + 1)})</option>}
+          </>
+        ) : loc === "Home" ? (
           <>
             {Array.from({ length: l.homeRacks }, (_, i) => <option key={i} value={rackSpot(i + 1)}>{rackSpot(i + 1)}</option>)}
             {l.homeOverflow && <option value={HOME_OVERFLOW}>{HOME_OVERFLOW}</option>}
@@ -75,12 +95,17 @@ export function SpotGrid({
   const { data } = useWorkbook();
   const l = data.layout;
   const { bySpot } = useMemo(() => spotTotals(data.wines, loc), [data.wines, loc]);
-  const cell = (s: string, text = s, cls = "") => (
-    <button key={s} type="button" className={`spot-cell${cls}${value === s ? " on" : ""}`} onClick={() => onChange(s)} aria-pressed={value === s}>
-      <span>{text}</span>
-      <small>{bySpot.get(s) ?? "·"}</small>
-    </button>
-  );
+  const used = useMemo(() => usedBySpot(data.wines, loc), [data.wines, loc]);
+  const cell = (s: string, text = s, cls = "") => {
+    const sp = spaceOf(l, used, s);
+    return (
+      <button key={s} type="button" className={`spot-cell${cls}${sp.full ? " full" : ""}${value === s ? " on" : ""}`} onClick={() => onChange(s)} aria-pressed={value === s} title={freeLabel(sp) || undefined}>
+        <span>{text}</span>
+        <small>{bySpot.get(s) ?? "·"}</small>
+        <FillBar sp={sp} />
+      </button>
+    );
+  };
   const notPlaced = (
     <button type="button" className={`chip-btn${value === null ? " on" : ""}`} onClick={() => onChange(null)}>Not placed</button>
   );
@@ -127,6 +152,7 @@ export function SpotGrid({
           return (
             <button key={s} type="button" className={`chip-btn${value === s ? " on" : ""}`} onClick={() => onChange(s)}>
               {spotName(s)} · {bySpot.get(s) ?? 0}
+              {freeLabel(spaceOf(l, used, s)) && <span className="muted"> · {freeLabel(spaceOf(l, used, s))}</span>}
             </button>
           );
         })}

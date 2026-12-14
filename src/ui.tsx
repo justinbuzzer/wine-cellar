@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { savedScroll } from "./router";
+import type { Space } from "./space";
 
 // ---- Toasts (with optional Undo) --------------------------------------------
 
@@ -463,6 +464,16 @@ export function InstallRow() {
         <span className="muted small">{INSTALL_TEXT[state]}</span>
       )}
     </div>
+  );
+}
+
+/** A thin bar along the bottom of a box: how full it is. Nothing when it has no size. */
+export function FillBar({ sp }: { sp: Space }) {
+  if (sp.size === null) return null;
+  return (
+    <i className="spot-fill" aria-hidden="true">
+      <b style={{ width: `${Math.round(sp.fill * 100)}%` }} />
+    </i>
   );
 }
 
