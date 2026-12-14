@@ -3,10 +3,10 @@ import { shortName, type Wine } from "../data";
 import { moveBottles, type Move } from "../inventory";
 import { activeLocations, placeName, type Location } from "../locations";
 import { href } from "../router";
-import { saveLayout } from "../settings";
+import { removeLooseBoxes, saveLayoutChange } from "../settings";
 import {
-  columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, MAX_LOOSE, rackSpot, sourceKey, sourceLabel, sourcesOf,
-  spotName, spotTotals, spotsFor, topSpot, type Source,
+  columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isLooseSpot, isSetUp, looseSpot, looseSpots, MAX_LOOSE, nextLooseNumber, rackSpot, sourceKey,
+  sourceLabel, sourcesOf, spotName, spotTotals, spotsFor, topSpot, withLooseAdded, type Source,
 } from "../spots";
 import { freeLabel, sizeOf, spaceOf, usedBySpot } from "../space";
 import { describeError, useWorkbook } from "../store";
@@ -15,17 +15,30 @@ import { bottles, FillBar, Modal, useToast } from "../ui";
 /** Picker value meaning "a new loose box" (L + next number), created on save. */
 export const NEW_LOOSE = "__new_loose__";
 
-/** Turns NEW_LOOSE into a real box: adds it to the layout and returns its name. */
+/** Turns NEW_LOOSE into a real box (reusing a thrown-away number first): adds it to the layout and returns its name. */
 export function useResolveSpot() {
   const { data, putLayout } = useWorkbook();
   return async (spot: string | null): Promise<string | null> => {
     if (spot !== NEW_LOOSE) return spot;
-    const n = data.layout.kcLoose + 1;
-    if (n > MAX_LOOSE) throw new Error(`There can be up to ${MAX_LOOSE} loose boxes.`);
-    const layout = { ...data.layout, kcLoose: n };
-    await saveLayout(data.file.id, layout);
-    putLayout(layout);
-    return looseSpot(n);
+    if (nextLooseNumber(data.layout) > MAX_LOOSE) throw new Error(`There can be up to ${MAX_LOOSE} loose boxes.`);
+    const added = withLooseAdded(data.layout);
+    await saveLayoutChange(data.file.id, data.layout, added.layout);
+    putLayout(added.layout);
+    return added.spot;
+  };
+}
+
+/** Throws empty loose boxes away; the others keep their numbers. */
+export function useRemoveLoose() {
+  const { data, putLayout } = useWorkbook();
+  const toast = useToast();
+  return async (spots: string[]) => {
+    try {
+      putLayout(await removeLooseBoxes(data.file.id, spots));
+      toast({ text: `${spots.join(" and ")} removed.` });
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+    }
   };
 }
 
@@ -59,7 +72,7 @@ export function SpotSelect({
             {withSpace.length > 0 && <optgroup label="With space">{withSpace.map((s) => <option key={s} value={s}>{text(s)}</option>)}</optgroup>}
             {full.length > 0 && <optgroup label="Full">{full.map((s) => <option key={s} value={s}>{text(s)}</option>)}</optgroup>}
             {loc === "Home" && l.homeOverflow && <option value={HOME_OVERFLOW}>{HOME_OVERFLOW}</option>}
-            {loc === "K Cellars" && allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(l.kcLoose + 1)})</option>}
+            {loc === "K Cellars" && allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(nextLooseNumber(l))})</option>}
           </>
         ) : loc === "Home" ? (
           <>
@@ -75,12 +88,12 @@ export function SpotSelect({
               drawnRows(l).map((r) => (
                 <optgroup key={r} label={`Row ${r}`}>{cols.map((c) => <option key={c} value={`${c}${r}`}>{`${c}${r}`}</option>)}</optgroup>
               ))}
-            {l.kcLoose > 0 && (
+            {looseSpots(l).length > 0 && (
               <optgroup label="Loose boxes">
-                {Array.from({ length: l.kcLoose }, (_, i) => <option key={i} value={looseSpot(i + 1)}>{spotName(looseSpot(i + 1))}</option>)}
+                {looseSpots(l).map((s) => <option key={s} value={s}>{spotName(s)}</option>)}
               </optgroup>
             )}
-            {allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(l.kcLoose + 1)})</option>}
+            {allowNew && <option value={NEW_LOOSE}>+ New loose box ({looseSpot(nextLooseNumber(l))})</option>}
           </>
         )}
       </select>
@@ -147,8 +160,7 @@ export function SpotGrid({
         </div>
       )}
       <div className="chips">
-        {Array.from({ length: l.kcLoose }, (_, i) => {
-          const s = looseSpot(i + 1);
+        {looseSpots(l).map((s) => {
           return (
             <button key={s} type="button" className={`chip-btn${value === s ? " on" : ""}`} onClick={() => onChange(s)}>
               {spotName(s)} · {bySpot.get(s) ?? 0}
@@ -231,7 +243,8 @@ export function MoveSheet({
     .filter((r) => r.it && r.src) as { w: Wine; srcs: Source[]; it: { key: string; n: number }; src: Source }[];
   const total = rows.reduce((s, r) => s + Math.min(r.it.n, r.src.n), 0);
   const same = rows.filter((r) => r.src.loc === dest.loc && r.src.spot === dest.spot);
-  const destName = dest.spot === NEW_LOOSE ? `new box ${looseSpot(data.layout.kcLoose + 1)}` : spotName(dest.spot);
+  const destName = dest.spot === NEW_LOOSE ? `new box ${looseSpot(nextLooseNumber(data.layout))}` : spotName(dest.spot);
+  const removeLoose = useRemoveLoose();
   const delta = (loc: Location) => rows.reduce((s, r) => s + (r.src.loc === loc && dest.loc !== loc ? -r.it.n : r.src.loc !== loc && dest.loc === loc ? r.it.n : 0), 0);
 
   async function submit() {
@@ -244,11 +257,17 @@ export function MoveSheet({
       const moves: Move[] = rows.map((r) => ({
         wineId: r.w.wineId!, from: { loc: r.src.loc, spot: r.src.spot }, to: { loc: dest.loc, spot }, n: Math.min(r.it.n, r.src.n),
       }));
+      // Loose boxes this empties: offer to throw them away.
+      const inBox = spotTotals(data.wines, "K Cellars").bySpot;
+      const emptied = [...new Set(moves.filter((m) => m.from.loc === "K Cellars" && isLooseSpot(m.from.spot)).map((m) => m.from.spot!))].filter(
+        (s) => (inBox.get(s) ?? 0) - moves.filter((m) => m.from.loc === "K Cellars" && m.from.spot === s).reduce((a, m) => a + m.n, 0) <= 0 && !(dest.loc === "K Cellars" && spot === s),
+      );
       const updated = await moveBottles(data.file.id, moves);
       updated.forEach(putWine);
       onClose();
       toast({
-        text: `Moved ${bottles(total)} to ${dest.loc} · ${spotName(spot)}.`,
+        text: `Moved ${bottles(total)} to ${dest.loc} · ${spotName(spot)}.${emptied.length ? ` ${emptied.join(" and ")} ${emptied.length === 1 ? "is" : "are"} empty now.` : ""}`,
+        extra: emptied.length ? { label: emptied.length === 1 ? `Remove ${emptied[0]}` : "Remove them", run: () => removeLoose(emptied) } : undefined,
         action: {
           label: "Undo",
           run: async () => {

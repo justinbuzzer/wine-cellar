@@ -20,8 +20,10 @@ export interface Layout {
   kcRow1: "Top" | "Bottom";
   /** An overflow spot on top of each column ("A top"). */
   kcOverflow: boolean;
-  /** Loose cardboard boxes L1, L2, … */
+  /** Loose cardboard boxes L1, L2, … (the highest number; see looseGone). */
   kcLoose: number;
+  /** Loose boxes you've thrown away. The others keep their numbers; the next new box reuses the lowest of these. */
+  looseGone: number[];
   homeRacks: number;
   /** A spot for bottles that don't fit on a rack. */
   homeOverflow: boolean;
@@ -49,6 +51,7 @@ export const BOX_COLOURS: { key: BoxColour; label: string }[] = [
 ];
 const COLOURS_KEY = "K Cellars box colours";
 const SIZES_KEY = "Box and rack sizes";
+const GONE_KEY = "K Cellars loose boxes removed";
 
 /** "Rack 8: 18, A1: 13.5" → { "Rack 8": 18, A1: 13.5 }. */
 function parseSizes(v: Cell | undefined): Record<string, number> {
@@ -93,7 +96,7 @@ export function boxColour(l: Pick<Layout, "colours">, spot: string | null): BoxC
 export const colourLabel = (c: BoxColour | null) => (c ? BOX_COLOURS.find((x) => x.key === c)?.label ?? "" : "");
 
 export const DEFAULT_LAYOUT: Layout = {
-  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, homeRacks: 0, homeOverflow: true, names: {}, colours: {},
+  kcCols: 0, kcRows: 0, kcRow1: "Top", kcOverflow: true, kcLoose: 0, looseGone: [], homeRacks: 0, homeOverflow: true, names: {}, colours: {},
   boxSize: 12, looseSize: 12, rackSize: 0, sizes: {},
 };
 
@@ -106,7 +109,7 @@ export const MAX_ROWS = 20;
 export const MAX_LOOSE = 60;
 export const MAX_RACKS = 20;
 
-const KEYS: Record<Exclude<keyof Layout, "names" | "colours" | "sizes">, string> = {
+const KEYS: Record<Exclude<keyof Layout, "names" | "colours" | "sizes" | "looseGone">, string> = {
   kcCols: "K Cellars columns",
   kcRows: "K Cellars rows",
   kcRow1: "K Cellars row 1 is at the",
@@ -127,12 +130,16 @@ export function layoutFromRows(rows: Record<string, Cell>[]): Layout {
   const v = new Map(rows.map((r) => [String(r["Setting"] ?? "").trim().toLowerCase(), r["Value"]]));
   const get = (k: keyof typeof KEYS) => v.get(KEYS[k].toLowerCase());
   const has = (k: keyof typeof KEYS) => v.has(KEYS[k].toLowerCase());
+  const kcLoose = int(get("kcLoose"), MAX_LOOSE);
   return {
     kcCols: int(get("kcCols"), MAX_COLS),
     kcRows: int(get("kcRows"), MAX_ROWS),
     kcRow1: /^bottom$/i.test(String(get("kcRow1") ?? "").trim()) ? "Bottom" : "Top",
     kcOverflow: has("kcOverflow") ? yes(get("kcOverflow")) : DEFAULT_LAYOUT.kcOverflow,
-    kcLoose: int(get("kcLoose"), MAX_LOOSE),
+    kcLoose,
+    looseGone: [...new Set(String(v.get(GONE_KEY.toLowerCase()) ?? "").match(/\d+/g)?.map(Number) ?? [])]
+      .filter((n) => n > 0 && n < kcLoose)
+      .sort((a, b) => a - b),
     homeRacks: int(get("homeRacks"), MAX_RACKS),
     homeOverflow: has("homeOverflow") ? yes(get("homeOverflow")) : DEFAULT_LAYOUT.homeOverflow,
     names: Object.fromEntries(
@@ -163,6 +170,7 @@ export function layoutRows(l: Layout): [string, Cell][] {
     [KEYS.looseSize, l.looseSize],
     [KEYS.rackSize, l.rackSize],
     [SIZES_KEY, formatSizes(l.sizes ?? {})],
+    [GONE_KEY, (l.looseGone ?? []).join(", ")],
   ];
 }
 
@@ -182,7 +190,51 @@ export const hasGrid = (l: Layout) => l.kcCols > 0 && l.kcRows > 0;
 
 /** Whether a location has any spots set up. */
 export function isSetUp(l: Layout, loc: Location): boolean {
-  return loc === "Home" ? l.homeRacks > 0 : hasGrid(l) || l.kcLoose > 0;
+  return loc === "Home" ? l.homeRacks > 0 : hasGrid(l) || looseSpots(l).length > 0;
+}
+
+/** The loose boxes you have, in order: L1, L2, L4… when L3 has been thrown away. */
+export function looseSpots(l: Pick<Layout, "kcLoose" | "looseGone">): string[] {
+  const gone = new Set(l.looseGone ?? []);
+  const out: string[] = [];
+  for (let i = 1; i <= l.kcLoose; i++) if (!gone.has(i)) out.push(looseSpot(i));
+  return out;
+}
+
+/** The number the next new loose box gets: the lowest one thrown away, else one after the last. */
+export const nextLooseNumber = (l: Pick<Layout, "kcLoose" | "looseGone">): number =>
+  l.looseGone?.length ? Math.min(...l.looseGone) : l.kcLoose + 1;
+
+/** A box's name, colour and own size, forgotten (when it's thrown away, or its number is reused). */
+function forget(l: Layout, spot: string): Layout {
+  const names = { ...l.names };
+  const colours = { ...l.colours };
+  const sizes = { ...l.sizes };
+  delete names[spot];
+  delete colours[spot];
+  delete sizes[spot];
+  return { ...l, names, colours, sizes };
+}
+
+/** Adds a loose box, reusing a thrown-away number first. It starts with no name, colour or size. */
+export function withLooseAdded(l: Layout): { layout: Layout; spot: string } {
+  const n = nextLooseNumber(l);
+  const spot = looseSpot(n);
+  return { spot, layout: forget({ ...l, kcLoose: Math.max(l.kcLoose, n), looseGone: (l.looseGone ?? []).filter((x) => x !== n) }, spot) };
+}
+
+/** Takes one loose box out of the layout. The others keep their numbers. */
+export function withLooseRemoved(l: Layout, spot: string): Layout {
+  const n = Number(/^L(\d+)$/.exec(spot)?.[1] ?? 0);
+  if (!n || n > l.kcLoose) return l;
+  let kcLoose = l.kcLoose;
+  let gone = [...new Set([...(l.looseGone ?? []), n])];
+  // Thrown away from the end: the list just gets shorter.
+  while (kcLoose > 0 && gone.includes(kcLoose)) {
+    gone = gone.filter((x) => x !== kcLoose);
+    kcLoose--;
+  }
+  return forget({ ...l, kcLoose, looseGone: gone.sort((a, b) => a - b) }, spot);
 }
 
 /** Every spot in the layout, in drawing order. */
@@ -198,7 +250,7 @@ export function spotsFor(l: Layout, loc: Location): string[] {
     if (l.kcOverflow) out.push(...cols.map(topSpot));
     for (const r of drawnRows(l)) out.push(...cols.map((c) => `${c}${r}`));
   }
-  for (let i = 1; i <= l.kcLoose; i++) out.push(looseSpot(i));
+  out.push(...looseSpots(l));
   return out;
 }
 

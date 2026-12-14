@@ -4,7 +4,7 @@
 
 import { placeName } from "../locations";
 import type { Location } from "../locations";
-import { boxColour, columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, rackSpot, topSpot, type Layout } from "../spots";
+import { boxColour, columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpots, rackSpot, topSpot, type Layout } from "../spots";
 import { spotHref } from "./Storage";
 
 /** A box to light up, with an optional label (a number on the pull list). */
@@ -61,9 +61,9 @@ export default function BoxMap({ layout, loc, lit }: { layout: Layout; loc: Loca
           ])}
         </div>
       )}
-      {layout.kcLoose > 0 && (
+      {looseSpots(layout).length > 0 && (
         <div className="bmap-loose">
-          {Array.from({ length: layout.kcLoose }, (_, i) => looseSpot(i + 1)).map((s) => cell(s, " loose", on.has(s) ? "" : s))}
+          {looseSpots(layout).map((s) => cell(s, " loose", on.has(s) ? "" : s))}
         </div>
       )}
     </div>

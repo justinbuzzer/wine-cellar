@@ -8,14 +8,14 @@ import { moveBottles } from "../inventory";
 import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
-  columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, looseSpot, placementOf, rackSpot, sourcesOf, sourceLabel, spotName, boxName, isLooseSpot,
-  sourceKey, spotTotals, spotsFor, strays, topSpot, winesIn, boxColour,
+  columnLetters, countAt, drawnRows, hasGrid, HOME_OVERFLOW, isSetUp, placementOf, rackSpot, sourcesOf, sourceLabel, spotName, boxName, isLooseSpot,
+  sourceKey, spotTotals, spotsFor, strays, topSpot, winesIn, boxColour, looseSpots,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { startStocktake, useStocktake } from "../stocktake";
 import { LOC_SLUG, newStocktake } from "../stocktakemodel";
 import { bottles, FillBar, Modal, TypeDot, useLongPress, useToast } from "../ui";
-import { MoveSheet } from "./SpotPicker";
+import { MoveSheet, useRemoveLoose } from "./SpotPicker";
 
 const SLUG: Record<Location, string> = { "K Cellars": "kc", Home: "home" };
 const fromSlug = (s: string | undefined): Location | null => (s === "kc" ? "K Cellars" : s === "home" ? "Home" : null);
@@ -55,6 +55,8 @@ function Overview() {
       .filter((x) => x.sp.size !== null && !x.sp.full)
       .sort((a, b) => (b.sp.free ?? 0) - (a.sp.free ?? 0));
   const kcRoom = roomIn("K Cellars", kcUsed);
+  const emptyLoose = looseSpots(l).filter((s) => !kc.bySpot.get(s));
+  const removeLoose = useRemoveLoose();
   const kcFull = spotsFor(l, "K Cellars").filter((s) => spaceOf(l, kcUsed, s).full).length;
   const homeFull = spotsFor(l, "Home").filter((s) => spaceOf(l, homeUsed, s).full).length;
   const none = !isSetUp(l, "K Cellars") && !isSetUp(l, "Home");
@@ -94,16 +96,26 @@ function Overview() {
               ))}
             </div>
           )}
-          {l.kcLoose > 0 && (
+          {looseSpots(l).length > 0 && (
             <>
               <h3 className="spot-sub">Loose boxes</h3>
               <div className="chips">
-                {Array.from({ length: l.kcLoose }, (_, i) => {
-                  const s = looseSpot(i + 1);
+                {looseSpots(l).map((s) => {
                   const fl = freeLabel(spaceOf(l, kcUsed, s));
                   return <a key={s} className="chip-btn" href={spotHref("K Cellars", s)}>{spotName(s)}{kc.bySpot.get(s) ? <> · <b>{kc.bySpot.get(s)}</b></> : null}{fl ? <span className="muted"> · {fl}</span> : null}</a>;
                 })}
               </div>
+              {emptyLoose.length > 0 && (
+                <button
+                  type="button"
+                  className="link small loose-remove"
+                  onClick={() => {
+                    if (confirm(`Remove the empty loose box${emptyLoose.length === 1 ? "" : "es"} ${emptyLoose.join(", ")}? The other boxes keep their numbers.`)) void removeLoose(emptyLoose);
+                  }}
+                >
+                  Remove empty box{emptyLoose.length === 1 ? "" : "es"} ({emptyLoose.join(", ")})
+                </button>
+              )}
             </>
           )}
           {kcRoom.length > 0 && (
@@ -227,6 +239,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
       return s.size ? s : null;
     });
   const pickedWines = picked ? here.filter((x) => picked.has(x.wine.wineId!)).map((x) => x.wine) : [];
+  const removeLoose = useRemoveLoose();
 
   return (
     <>
@@ -261,6 +274,16 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
       <div className="actions spot-actions">
         {spot !== null && <button className="primary" onClick={() => count(spot)}>✓ Count</button>}
         {spot !== null && <button onClick={() => setAdding(true)}>+ Add bottles</button>}
+        {loc === "K Cellars" && isLooseSpot(spot) && here.length === 0 && (
+          <button
+            onClick={async () => {
+              await removeLoose([spot!]);
+              go("storage");
+            }}
+          >
+            Remove this box
+          </button>
+        )}
         {here.length > 0 && (
           <button onClick={() => setMoving(here.map((x) => x.wine))}>{spot === null ? "Place all…" : "Move all…"}</button>
         )}

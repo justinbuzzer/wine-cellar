@@ -8,6 +8,8 @@ interface ToastSpec {
   text: string;
   error?: boolean;
   action?: { label: string; run: () => Promise<void> | void };
+  /** A second button, e.g. "Remove L4" beside "Undo". */
+  extra?: { label: string; run: () => Promise<void> | void };
 }
 
 const ToastContext = createContext<(t: ToastSpec) => void>(() => {});
@@ -53,6 +55,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               }}
             >
               {busy ? "…" : toast.action.label}
+            </button>
+          )}
+          {toast.extra && (
+            <button
+              className="toast-action"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await toast.extra!.run();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {toast.extra.label}
             </button>
           )}
           <button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}>×</button>

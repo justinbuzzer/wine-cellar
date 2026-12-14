@@ -7,7 +7,7 @@ import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../lab
 import type { Location } from "../locations";
 import { go, href } from "../router";
 import {
-  columnLetters, countAt, drawnRows, spotName, hasGrid, HOME_OVERFLOW, looseSpot, placementOf, rackSpot, strays, topSpot, winesIn,
+  columnLetters, countAt, drawnRows, spotName, hasGrid, HOME_OVERFLOW, looseSpots, placementOf, rackSpot, strays, topSpot, winesIn,
 } from "../spots";
 import { useWorkbook } from "../store";
 import { resetBox, setBox, useStocktake } from "../stocktake";
@@ -72,8 +72,8 @@ export function BoxGrid({ loc }: { loc: Location }) {
               {drawnRows(l).map((r) => [<span key={`h${r}`} className="spot-head">{r}</span>, ...cols.map((c) => cell(`${c}${r}`))])}
             </div>
           )}
-          {l.kcLoose > 0 && (
-            <div className="spot-racks">{Array.from({ length: l.kcLoose }, (_, i) => cell(looseSpot(i + 1), spotName(looseSpot(i + 1))))}</div>
+          {looseSpots(l).length > 0 && (
+            <div className="spot-racks">{looseSpots(l).map((s) => cell(s, spotName(s)))}</div>
           )}
         </>
       )}

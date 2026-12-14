@@ -3,10 +3,10 @@
 // the first time you save. You can also change the values there in Excel.
 
 import { headersOf, type Cell } from "./data";
-import { withSession, type TableSnapshot, type Workbook } from "./graph";
+import { withSession, Workbook as WorkbookReader, type TableSnapshot, type Workbook } from "./graph";
 import { readLog } from "./logtable";
 import { cellAddress } from "./sheet";
-import { boxNameKey, layoutRows, type Layout } from "./spots";
+import { boxNameKey, layoutFromRows, layoutRows, withLooseRemoved, type Layout } from "./spots";
 import { prefsRows, type AppPrefs } from "./prefs";
 
 export const SETTINGS_SHEET = "App Settings";
@@ -19,6 +19,25 @@ export function readSettings(wb: Workbook): Promise<TableSnapshot | null> {
 /** Saves the storage layout (adds the sheet and table the first time). */
 export function saveLayout(itemId: string, layout: Layout): Promise<void> {
   return saveSettings(itemId, layoutRows(layout));
+}
+
+/** Saves a layout change, and clears the names of boxes it threw away or reused. */
+export async function saveLayoutChange(itemId: string, before: Layout, after: Layout): Promise<void> {
+  await saveLayout(itemId, after);
+  for (const spot of Object.keys(before.names ?? {})) if (!after.names?.[spot]) await saveBoxName(itemId, spot, "");
+}
+
+/**
+ * Throws loose boxes away (empty ones). Starts from the layout as it is in the
+ * workbook now, so a box added meanwhile isn't lost. Returns the new layout.
+ */
+export async function removeLooseBoxes(itemId: string, spots: string[]): Promise<Layout> {
+  const snap = await readSettings(WorkbookReader.reader(itemId));
+  const h = snap ? headersOf(snap.values[0]) : [];
+  const before = layoutFromRows(snap ? snap.values.slice(1).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i]]))) : []);
+  const after = spots.reduce(withLooseRemoved, before);
+  await saveLayoutChange(itemId, before, after);
+  return after;
 }
 
 /** Names a loose box (an empty name clears it). */

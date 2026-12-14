@@ -1,7 +1,7 @@
 import { Icon, type IconName } from "../icons";
 import { Fragment, useMemo, useState } from "react";
 import { href } from "../router";
-import { saveLayout, savePrefs, SETTINGS_SHEET } from "../settings";
+import { saveLayoutChange, savePrefs, SETTINGS_SHEET } from "../settings";
 import { msal, signOut } from "../auth";
 import { clearSnapshots } from "../offline";
 import { config } from "../config";
@@ -12,15 +12,15 @@ import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Featur
 import { bottles, Fold, FoldsStartOpen, InstallRow, useFold } from "../ui";
 import ReaderOff from "./ReaderOff";
 import {
-  columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
-  type Layout, spotName, BOX_COLOURS, boxColour, colourLabel, type BoxColour,
+  columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, looseSpots, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
+  type Layout, spotName, spotTotals, BOX_COLOURS, boxColour, colourLabel, withLooseAdded, withLooseRemoved, type BoxColour,
 } from "../spots";
 import { describeError, useSyncInfo, useWorkbook } from "../store";
 import { useToast } from "../ui";
 import { getTextSize, setTextSize, TEXT_SIZES, type TextSizeKey } from "../textsize";
 import { setThemeChoice, themeChoice, type ThemeChoice } from "../theme";
 
-const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "colours", "boxSize", "looseSize"] as const;
+const KC_KEYS = ["kcCols", "kcRows", "kcRow1", "kcOverflow", "kcLoose", "looseGone", "colours", "boxSize", "looseSize"] as const;
 const HOME_KEYS = ["homeRacks", "homeOverflow", "rackSize"] as const;
 
 type SectionKey = "cellar" | "storage" | "purchases" | "groupbuys" | "display" | "account";
@@ -118,7 +118,7 @@ function StorageCards() {
   async function save() {
     setBusy(true);
     try {
-      await saveLayout(data.file.id, f);
+      await saveLayoutChange(data.file.id, data.layout, f);
       putLayout(f);
       toast({ text: "Storage layout saved." });
     } catch (e) {
@@ -152,13 +152,24 @@ function StorageCards() {
         </label>
         <Num
           label="Loose cardboard boxes"
-          hint={f.kcLoose ? `L1–${looseSpot(f.kcLoose)}` : "none"}
-          value={f.kcLoose}
+          hint={
+            looseSpots(f).length
+              ? `L1–${looseSpot(f.kcLoose)}${f.looseGone.length ? `, not ${f.looseGone.map((n) => looseSpot(n)).join(", ")}` : ""}`
+              : "none"
+          }
+          value={looseSpots(f).length}
           max={MAX_LOOSE}
-          onChange={(kcLoose) => set({ kcLoose })}
+          onChange={(n) => {
+            if (n > looseSpots(f).length) return setF(withLooseAdded(f).layout);
+            // Minus takes away the last empty box, never one with bottles in it.
+            const held = spotTotals(data.wines, "K Cellars").bySpot;
+            const empty = [...looseSpots(f)].reverse().find((s) => !held.get(s));
+            if (empty) setF(withLooseRemoved(f, empty));
+            else toast({ text: "Every loose box has bottles in it. Move them out first, then remove the box." });
+          }}
         />
         <Num label="Bottles per box" hint="Bordeaux size" value={f.boxSize} max={200} onChange={(boxSize) => set({ boxSize })} />
-        {f.kcLoose > 0 && <Num label="Bottles per loose box" hint="Bordeaux size" value={f.looseSize} max={200} onChange={(looseSize) => set({ looseSize })} />}
+        {looseSpots(f).length > 0 && <Num label="Bottles per loose box" hint="Bordeaux size" value={f.looseSize} max={200} onChange={(looseSize) => set({ looseSize })} />}
         <OwnSizes f={f} loc="K Cellars" />
 
         <PaintBoxes f={f} cols={cols} onChange={(colours) => set({ colours })} />
@@ -207,7 +218,7 @@ function kcSummary(f: Layout, cols: string[]): string {
   const parts = [
     gridText(f, cols),
     hasGrid(f) && f.kcOverflow ? "top spots" : null,
-    f.kcLoose ? `${f.kcLoose} loose` : null,
+    looseSpots(f).length ? `${looseSpots(f).length} loose` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Not set up";
 }
@@ -216,7 +227,7 @@ function kcSummary(f: Layout, cols: string[]): string {
 function storageSummary(f: Layout): string {
   const parts = [
     isActive("K Cellars") ? gridText(f, columnLetters(f.kcCols)) : null,
-    isActive("K Cellars") && f.kcLoose ? `${f.kcLoose} loose` : null,
+    isActive("K Cellars") && looseSpots(f).length ? `${looseSpots(f).length} loose` : null,
     isActive("Home") && f.homeRacks ? `${f.homeRacks} rack${f.homeRacks === 1 ? "" : "s"}` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Not set up";
@@ -672,7 +683,7 @@ function PaintBoxes({ f, cols, onChange }: { f: Layout; cols: string[]; onChange
       </button>
     );
   };
-  if (!hasGrid(f) && !f.kcLoose) return null;
+  if (!hasGrid(f) && !looseSpots(f).length) return null;
   return (
     <div className="paint">
       <div className="set-row paint-head">
@@ -705,9 +716,9 @@ function PaintBoxes({ f, cols, onChange }: { f: Layout; cols: string[]; onChange
           ))}
         </div>
       )}
-      {f.kcLoose > 0 && (
+      {looseSpots(f).length > 0 && (
         <div className="chips preview-chips">
-          {Array.from({ length: f.kcLoose }, (_, i) => looseSpot(i + 1)).map((x) => (
+          {looseSpots(f).map((x) => (
             <button key={x} type="button" className={`chip paint-loose bx-${boxColour(f, x)}`} onClick={() => paint([x])}>{spotName(x)}</button>
           ))}
         </div>
