@@ -2,10 +2,11 @@
 // (fresh read, locate by TastingID, write only changed cells).
 
 import { config } from "./config";
-import { recordFrom, toTasting, type Cell, type Tasting } from "./data";
+import { headersOf, LINK_COLUMNS, recordFrom, toTasting, type Cell, type Tasting } from "./data";
 import { withSession, type Workbook } from "./graph";
 import { AGE_FORMULA } from "./notesmodel";
 import { appendRow, ensureColumns, fillsAny, locateById, nextId, setCells } from "./tableops";
+import type { TableSnapshot } from "./graph";
 import { BLIND_COLUMNS } from "./blindmodel";
 
 const TABLE = config.tables.tastings;
@@ -18,6 +19,16 @@ function withAge(rec: Record<string, Cell>): Record<string, Cell> {
   return rec;
 }
 
+/** Blind and tasting-link columns these cells fill (added to the table the first time). */
+export function extraColumns(cells: Record<string, Cell>): string[] {
+  return [...(fillsAny(cells, BLIND_COLUMNS) ? BLIND_COLUMNS : []), ...(fillsAny(cells, LINK_COLUMNS) ? LINK_COLUMNS : [])];
+}
+
+async function withExtras(wb: Workbook, snap: TableSnapshot, cells: Record<string, Cell>): Promise<TableSnapshot> {
+  const need = extraColumns(cells);
+  return need.length ? ensureColumns(wb, TABLE, snap, need) : snap;
+}
+
 /** Columns the app manages itself. */
 const PROTECTED = new Set(["TastingID", "Age Tasted"]);
 
@@ -28,9 +39,8 @@ export function addTasting(itemId: string, fields: Record<string, Cell>): Promis
 /** Adds a note within a session that's already open. */
 export function addTastingIn(wb: Workbook, fields: Record<string, Cell>): Promise<Tasting> {
   return (async () => {
-    let snap = await wb.readTable(TABLE);
-    // A blind tasting's flag and guesses need their columns (added the first time).
-    if (fillsAny(fields, BLIND_COLUMNS)) snap = await ensureColumns(wb, TABLE, snap, BLIND_COLUMNS);
+    // A blind tasting's flag and guesses, and the tasting link, need their columns (added the first time).
+    const snap = await withExtras(wb, await wb.readTable(TABLE), fields);
     const tastingId = nextId(snap, "TastingID", "T", 5);
     const values = Object.fromEntries(Object.entries(fields).filter(([h]) => !PROTECTED.has(h)));
     values["TastingID"] = tastingId;
@@ -42,12 +52,31 @@ export function addTastingIn(wb: Workbook, fields: Record<string, Cell>): Promis
 
 export function updateTasting(itemId: string, tastingId: string, changes: Record<string, Cell>): Promise<Tasting> {
   return withSession(itemId, async (wb) => {
-    let snap = await wb.readTable(TABLE);
-    if (fillsAny(changes, BLIND_COLUMNS)) snap = await ensureColumns(wb, TABLE, snap, BLIND_COLUMNS);
+    const snap = await withExtras(wb, await wb.readTable(TABLE), changes);
     const at = locateById(snap, "TastingID", tastingId, "Tasting note");
     // Only columns the table has (blank blind columns on a table without them are left out).
     const allowed = Object.fromEntries(Object.entries(changes).filter(([h]) => !PROTECTED.has(h) && at.headers.includes(h)));
     await setCells(wb, at, allowed);
     return toTasting(withAge(recordFrom(at.headers, at.row)));
   });
+}
+
+/**
+ * Within a session: puts notes on a tasting (`occasionId`), or takes them off it
+ * (""). Notes no longer in the spreadsheet are skipped. Returns the notes changed.
+ */
+export async function linkNotesIn(wb: Workbook, noteIds: string[], occasionId: string): Promise<Tasting[]> {
+  if (!noteIds.length) return [];
+  let snap = await wb.readTable(TABLE);
+  if (occasionId) snap = await ensureColumns(wb, TABLE, snap, LINK_COLUMNS);
+  else if (!headersOf(snap.values[0]).includes(LINK_COLUMNS[0])) return [];
+  const out: Tasting[] = [];
+  const idCol = headersOf(snap.values[0]).indexOf("TastingID");
+  for (const id of noteIds) {
+    if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
+    const at = locateById(snap, "TastingID", id, "Tasting note");
+    await setCells(wb, at, { [LINK_COLUMNS[0]]: occasionId });
+    out.push(toTasting(withAge(recordFrom(at.headers, at.row))));
+  }
+  return out;
 }

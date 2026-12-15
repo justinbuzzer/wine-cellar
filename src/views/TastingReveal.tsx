@@ -1,6 +1,7 @@
-// Reveal a blind tasting from its tasting's line-up: the wines are known, so each
-// Blind # is paired with one by tapping (in pouring order to start with), with your
-// guesses marked straight away. The line-up photo is still there as a backup.
+// Reveal a tasting's blind wines, the one place to do it. When its wines were
+// reserved, each Blind # is paired with one by tapping (in pouring order to start
+// with), with your guesses marked straight away, and the line-up photo is there as
+// a backup; when they weren't (friends' bottles, a restaurant), the photo it is.
 
 import { Icon } from "../icons";
 import { useMemo, useState } from "react";
@@ -10,7 +11,7 @@ import { saveRevealed, type Revealed } from "../lineup";
 import { scoreGuess, hasGuess, type Mark } from "../blindmodel";
 import { fromTasting, toCells, validate, wineFields, type NoteState } from "../noteState";
 import { blindOrder } from "../reveal";
-import { tastingTitle, type Reservation, type RsRow } from "../reservemodel";
+import { tastingTitle, type Occasion, type RsRow } from "../reservemodel";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { TypeDot, useToast } from "../ui";
@@ -25,10 +26,10 @@ function filled(d: Draft, w: Wine | undefined, row: RsRow): NoteState {
   return { ...base, ...wineFields({}), type: base.type, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v)) };
 }
 
-export default function TastingReveal({ t }: { t: Reservation }) {
+export default function TastingReveal({ t }: { t: Occasion }) {
   const { data, putTasting, putDraft, removeDraft } = useWorkbook();
   const toast = useToast();
-  const blind = useMemo(() => blindOrder(data.drafts), [data.drafts]);
+  const blind = useMemo(() => blindOrder(t.drafts), [t.drafts]);
   const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
   // The wines poured: those opened for it (all of them if none are marked opened yet), in pouring order.
   const pool = useMemo(() => (t.rows.some((r) => r.opened > 0) ? t.rows.filter((r) => r.opened > 0) : t.rows), [t.rows]);
@@ -37,9 +38,17 @@ export default function TastingReveal({ t }: { t: Reservation }) {
   const [active, setActive] = useState(() => Math.max(0, pair.findIndex((p) => p === null)));
   const [photo, setPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
-  const back = `reserved/${encodeURIComponent(t.id)}`;
+  const back = `tastings/${encodeURIComponent(t.id)}`;
 
-  if (photo) return <Reveal onClose={() => setPhoto(false)} />;
+  if (photo || (!pool.length && blind.length)) {
+    return (
+      <>
+        <a className="back" href={href(back)}>← {tastingTitle(t)}</a>
+        <h2 className="st-title"><Icon name="blind" /> Reveal</h2>
+        <Reveal drafts={blind} occasionId={t.id} onClose={() => (pool.length ? setPhoto(false) : go(back))} />
+      </>
+    );
+  }
   if (!blind.length) {
     return (
       <>

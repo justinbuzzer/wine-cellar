@@ -1,18 +1,21 @@
-// Reserved bottles: wines held back from drinking for a tasting (a themed dinner,
-// a vertical…). One row per wine per tasting in the "Reserved" table; the
-// tasting's name, date and note are repeated on each of its rows. Bottles are
-// counted per wine, not per box: "2 of this wine", any 2 of them. Bottles opened
-// for the tasting stay on its row (Opened, and their OpenIDs), so a tasting keeps
-// its line-up once it's been drunk; Pour is the line-up's pouring order. Pure
-// (type-only imports apart from date parsing), so it can be unit-tested.
+// Tastings: one record for a tasting, planned or done. The "Tastings" sheet has a
+// row per tasting (name, date, who/where). Its bottles held back from drinking are
+// on the "Reserved" sheet, one row per wine per tasting, counted per wine, not per
+// box ("2 of this wine", any 2 of them); bottles opened for it stay on its row
+// (Opened, and their OpenIDs), so it keeps its line-up once drunk, and Pour is the
+// pouring order. Notes and drafts written at it name it in their "Tasting" column.
+// Pure (type-only imports apart from date parsing), so it can be unit-tested.
 
-import type { Cell, Wine } from "./data";
+import type { Cell, Tasting, Wine } from "./data";
+import type { Draft } from "./drafts";
 import { toIsoDate } from "./historymodel";
 
 export const RS_COLUMNS = [
-  "RowID", "TastingID", "Tasting", "Date", "Note", "WineID", "Producer", "Name", "Vintage", "Bottles", "Added",
-  "Opened", "OpenIDs", "Pour",
+  "RowID", "TastingID", "WineID", "Producer", "Name", "Vintage", "Bottles", "Added", "Opened", "OpenIDs", "Pour",
 ] as const;
+
+/** Columns the first version repeated on every row: the tasting's name, date and note, now on the Tastings sheet. */
+export const RS_MOVED_COLUMNS = ["Tasting", "Date", "Note"] as const;
 
 /** Columns added after the first version (added to an existing table the first time it's written). */
 export const RS_LATER_COLUMNS = ["Opened", "OpenIDs", "Pour"] as const;
@@ -20,6 +23,7 @@ export const RS_LATER_COLUMNS = ["Opened", "OpenIDs", "Pour"] as const;
 export interface RsRow {
   rowId: string;
   tastingId: string;
+  /** The tasting's name, date and who/where: from the Tastings sheet (or this row, before they moved there). */
   tasting: string;
   /** "YYYY-MM-DD", or null when the tasting has no date yet. */
   date: string | null;
@@ -67,22 +71,53 @@ export function toRsRow(r: Record<string, Cell>): RsRow {
   };
 }
 
-export interface Reservation {
+// ---- the Tastings sheet: one row per tasting ------------------------------------------
+
+export const TS_COLUMNS = ["TastingID", "Tasting", "Date", "Where", "Added"] as const;
+
+export interface TsRow {
+  id: string;
+  name: string;
+  /** "YYYY-MM-DD", or null when it has no date yet. */
+  date: string | null;
+  /** Who with, or where. */
+  where: string;
+  /** "YYYY-MM-DD" it was made. */
+  added: string | null;
+}
+
+export function toTsRow(r: Record<string, Cell>): TsRow {
+  return {
+    id: str(r["TastingID"] ?? null) ?? "",
+    name: str(r["Tasting"] ?? null) ?? "",
+    date: toIsoDate(r["Date"] ?? null),
+    where: str(r["Where"] ?? null) ?? "",
+    added: toIsoDate(r["Added"] ?? null),
+  };
+}
+
+/** A tasting: planned (its reserved bottles) or done (its notes), or both. */
+export interface Occasion {
   id: string;
   name: string;
   date: string | null;
-  note: string;
-  /** Its wines in pouring order. */
+  /** Who with, or where (each note's "Source"). */
+  where: string;
+  /** Its reserved wines in pouring order (none for a tasting of notes only). */
   rows: RsRow[];
+  /** Notes written at it, in the order written. */
+  notes: Tasting[];
+  /** Drafts started for it (blind ones waiting for their wine among them). */
+  drafts: Draft[];
   /** Bottles still held. */
   held: number;
   /** Bottles opened for it. */
   opened: number;
-  /** Its date has gone, or every bottle has been opened. */
+  /** Its date has gone, or nothing is held and it has been drunk (bottles opened or notes written). */
   past: boolean;
 }
 
-export const tastingTitle = (t: Pick<Reservation, "name">) => t.name || "Tasting";
+export const tastingTitle = (t: Pick<Occasion, "name">) => t.name || "Tasting";
 
 /** Today as "YYYY-MM-DD" (local time). */
 export function localToday(d = new Date()): string {
@@ -93,25 +128,58 @@ export function localToday(d = new Date()): string {
 /** Pouring order: by Pour, then the order reserved. */
 export const byPour = (a: RsRow, b: RsRow) => (a.pour ?? 9999) - (b.pour ?? 9999) || a.rowId.localeCompare(b.rowId);
 
-/** Rows grouped into tastings: the next one first, then those with no date, then past ones (latest first). */
-export function reservations(rows: RsRow[], today = localToday()): Reservation[] {
-  const m = new Map<string, Reservation>();
-  for (const r of rows) {
+/** Reserved rows with their tasting's name, date and who/where from the Tastings sheet. */
+export function withHeaders(rows: RsRow[], events: TsRow[] | null): RsRow[] {
+  if (!events?.length) return rows;
+  const by = new Map(events.map((e) => [e.id, e] as const));
+  return rows.map((r) => {
+    const e = by.get(r.tastingId);
+    return e && (r.tasting !== e.name || r.date !== e.date || r.note !== e.where) ? { ...r, tasting: e.name, date: e.date, note: e.where } : r;
+  });
+}
+
+export interface OccasionData {
+  /** The Tastings sheet (null until it's made). */
+  events: TsRow[] | null;
+  reserved: RsRow[];
+  tastings: Tasting[];
+  drafts: Draft[];
+}
+
+/**
+ * Every tasting, from the Tastings sheet and the reserved bottles (a tasting known
+ * only from its reserved rows, before the sheet has it, counts too), with its notes
+ * and drafts. Planned ones first (the next one first, then those with no date),
+ * then past ones (latest first).
+ */
+export function occasionsOf(d: OccasionData, today = localToday()): Occasion[] {
+  const m = new Map<string, Occasion>();
+  const blank = (id: string): Occasion => ({ id, name: "", date: null, where: "", rows: [], notes: [], drafts: [], held: 0, opened: 0, past: false });
+  for (const e of d.events ?? []) {
+    if (e.id && !m.has(e.id)) m.set(e.id, { ...blank(e.id), name: e.name, date: e.date, where: e.where });
+  }
+  const listed = new Set(m.keys());
+  for (const r of d.reserved) {
     if (!r.tastingId) continue;
-    const t = m.get(r.tastingId) ?? { id: r.tastingId, name: r.tasting, date: r.date, note: r.note, rows: [], held: 0, opened: 0, past: false };
+    const t = m.get(r.tastingId) ?? blank(r.tastingId);
     t.rows.push(r);
-    if (r.tasting && !t.name) t.name = r.tasting;
-    if (r.date && !t.date) t.date = r.date;
-    if (r.note && !t.note) t.note = r.note;
+    if (!listed.has(t.id)) {
+      if (r.tasting && !t.name) t.name = r.tasting;
+      if (r.date && !t.date) t.date = r.date;
+      if (r.note && !t.where) t.where = r.note;
+    }
     m.set(r.tastingId, t);
   }
+  for (const n of d.tastings) if (n.occasionId) m.get(n.occasionId)?.notes.push(n);
+  for (const x of d.drafts) if (x.note.occasionId) m.get(x.note.occasionId)?.drafts.push(x);
   for (const t of m.values()) {
     t.rows.sort(byPour);
+    t.notes.sort((a, b) => (a.tastingId ?? "").localeCompare(b.tastingId ?? ""));
     t.held = t.rows.reduce((s, r) => s + r.bottles, 0);
     t.opened = t.rows.reduce((s, r) => s + r.opened, 0);
-    t.past = (t.date !== null && t.date < today) || (t.held === 0 && t.opened > 0);
+    t.past = (t.date !== null && t.date < today) || (t.held === 0 && (t.opened > 0 || t.notes.length > 0 || t.drafts.length > 0));
   }
-  const rank = (t: Reservation) => (t.past ? 2 : t.date === null ? 1 : 0);
+  const rank = (t: Occasion) => (t.past ? 2 : t.date === null ? 1 : 0);
   return [...m.values()].sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
@@ -120,6 +188,42 @@ export function reservations(rows: RsRow[], today = localToday()): Reservation[]
     if (ra === 2 && a.date !== b.date) return a.date === null ? 1 : b.date === null ? -1 : b.date.localeCompare(a.date);
     return b.id.localeCompare(a.id);
   });
+}
+
+/** Tastings known from reserved rows alone (their names and dates on the rows). */
+export const reservations = (rows: RsRow[], today = localToday()): Occasion[] =>
+  occasionsOf({ events: null, reserved: rows, tastings: [], drafts: [] }, today);
+
+/** The tasting a note written on `date` goes with: one dated that day (the latest made, if several). */
+export function defaultOccasion(list: Occasion[], date: string): Occasion | undefined {
+  if (!date) return undefined;
+  return list.filter((t) => t.date === date).sort((a, b) => b.id.localeCompare(a.id))[0];
+}
+
+/** Notes (and drafts) on no tasting that share a day and who/where: each group could be a tasting. */
+export interface NoteGroup {
+  key: string;
+  date: string;
+  source: string;
+  notes: Tasting[];
+  drafts: Draft[];
+}
+
+const sourceKey = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/\p{Mn}/gu, "").trim().toLowerCase();
+
+export function noteGroups(tastings: Tasting[], drafts: Draft[], min = 2): NoteGroup[] {
+  const m = new Map<string, NoteGroup>();
+  const day = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
+  const add = (date: string | null, source: string | null, f: (g: NoteGroup) => void) => {
+    if (!date) return;
+    const key = `${date}|${sourceKey(source)}`;
+    const g = m.get(key) ?? { key, date, source: (source ?? "").trim(), notes: [], drafts: [] };
+    f(g);
+    m.set(key, g);
+  };
+  for (const n of tastings) if (!n.occasionId) add(day(n.dateTasted), n.source, (g) => g.notes.push(n));
+  for (const x of drafts) if (!x.note.occasionId) add(day(x.note.dateTasted), x.note.source, (g) => g.drafts.push(x));
+  return [...m.values()].filter((g) => g.notes.length + g.drafts.length >= min).sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 }
 
 /** A wine's reserved bottles: the total, and how many each tasting holds. */

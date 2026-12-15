@@ -14,6 +14,8 @@ import LabelFill, { type LabelApply } from "./LabelFill";
 import { appellationsOf } from "../appellations";
 import { usePlaceFill, wineHelp } from "../winefields";
 import { addDraft, deleteDraft, formatSaved, updateDraft } from "../drafts";
+import { defaultOccasion, localToday, newTastingId, tastingDay, tastingTitle, type Occasion } from "../reservemodel";
+import { useOccasions, useSaveOccasion } from "../occasions";
 
 import { EMPTY, fromTasting, toCells, validate, validateDraft, wineFields, type NoteState, type WineFields } from "../noteState";
 
@@ -45,14 +47,43 @@ function saveLocal(f: NoteState | null, draftId: string | null = null) {
 
 // ---- component -----------------------------------------------------------------
 
-export default function NoteForm({ editId, wineId, fromId, draftId, date }: { editId?: string; wineId?: string; fromId?: string; draftId?: string; date?: string }) {
+/** The next "Blind #N": within its tasting, else among the blind drafts on no tasting. */
+const blindName = (t: Occasion | undefined, drafts: Parameters<typeof nextBlindNumber>[0]) =>
+  `Blind #${t ? nextBlindNumber(t.drafts, t.notes.filter((n) => n.blind).length) : nextBlindNumber(drafts.filter((d) => !d.note.occasionId))}`;
+
+export default function NoteForm({
+  editId, wineId, fromId, draftId, date, occasionId, blindStart,
+}: {
+  editId?: string;
+  wineId?: string;
+  fromId?: string;
+  draftId?: string;
+  date?: string;
+  /** Written at this tasting (opened from its page). */
+  occasionId?: string;
+  /** A blind note ("Blind #N") at that tasting. */
+  blindStart?: boolean;
+}) {
   const { data, putTasting, putDraft, removeDraft } = useWorkbook();
   const toast = useToast();
   const editing = data.tastings.find((t) => t.tastingId === editId);
   const isEdit = !!editId;
   const draft = draftId ? data.drafts.find((d) => d.draftId === draftId) : undefined;
+  const occasions = useOccasions();
+  const saveOcc = useSaveOccasion();
+  /** The tasting it was opened from. */
+  const atOcc = occasionId ? occasions.find((t) => t.id === occasionId) : undefined;
+  const isDate = (s?: string): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
   const initial = useMemo<{ state: NoteState; restored: boolean }>(() => {
+    // A new note goes on the tasting it was started from, else on one dated that day.
+    const onTasting = (s: NoteState): NoteState => {
+      const t = atOcc ?? defaultOccasion(occasions, s.date);
+      if (!t) return s;
+      const day = atOcc && atOcc.date && atOcc.date <= localToday() && !isDate(date) ? atOcc.date : s.date;
+      const out = { ...s, occasionId: t.id, date: day, source: s.source || t.where };
+      return blindStart ? { ...out, ...wineFields({}), name: blindName(t, data.drafts), blind: true } : out;
+    };
     if (editing) return { state: fromTasting(editing), restored: false };
     if (draftId) {
       const local = loadLocal(draftId);
@@ -62,14 +93,15 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
     if (wineId) {
       const w = data.wines.find((x) => x.wineId === wineId);
       // From a tasting's line-up: dated the day it was drunk.
-      if (w) return { state: { ...EMPTY, ...wineFields(w), ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}) }, restored: false };
+      if (w) return { state: onTasting({ ...EMPTY, ...wineFields(w), ...(isDate(date) ? { date } : {}) }), restored: false };
     }
     if (fromId) {
       const t = data.tastings.find((x) => x.tastingId === fromId);
-      if (t) return { state: { ...EMPTY, ...wineFields(t) }, restored: false };
+      if (t) return { state: onTasting({ ...EMPTY, ...wineFields(t) }), restored: false };
     }
     const local = loadLocal(null);
-    return local ? { state: local, restored: true } : { state: EMPTY, restored: false };
+    if (local) return { state: atOcc && !local.occasionId ? { ...local, occasionId: atOcc.id, source: local.source || atOcc.where } : local, restored: true };
+    return { state: onTasting(EMPTY), restored: false };
   }, []); // computed once, when the form opens
 
   const [f, setF] = useState<NoteState>(initial.state);
@@ -82,7 +114,27 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
   const hasWine = !!f.name;
   /** Tasted blind: the wine is filled in later, from the line-up photo. Saved only as a draft. */
   const blind = !isEdit && (f.blind || isBlindName(f.name)) && !f.producer && !f.wineId;
-  const startBlind = () => setF((p) => ({ ...p, ...wineFields({}), name: `Blind #${nextBlindNumber(data.drafts)}`, blind: true }));
+  const occ = occasions.find((t) => t.id === f.occasionId);
+  const startBlind = () => setF((p) => ({ ...p, ...wineFields({}), name: blindName(occ, data.drafts), blind: true }));
+  // A new note picked its tasting by date: it follows the date until you choose one.
+  const autoOcc = useRef(!isEdit && !draftId && !occasionId && !initial.restored);
+  useEffect(() => {
+    if (!autoOcc.current) return;
+    const id = defaultOccasion(occasions, f.date)?.id ?? "";
+    setF((p) => (p.occasionId === id ? p : { ...p, occasionId: id }));
+  }, [f.date, occasions]);
+  // Tastings to choose from: the one it's on, and those within a week of its date (or still to come).
+  const occOptions = useMemo(() => {
+    const day = (s: string) => Date.parse(`${s}T00:00:00`) / 86_400_000;
+    const from = day(f.date || localToday());
+    const gap = (t: Occasion) => (t.date ? Math.abs(day(t.date) - from) : 0);
+    return occasions
+      .filter((t) => t.id === f.occasionId || (t.date ? gap(t) <= 7 : !t.past))
+      .sort((a, b) => gap(a) - gap(b))
+      .slice(0, 12);
+  }, [occasions, f.date, f.occasionId]);
+  /** Where saving goes back to: the tasting it was opened from (or the one a blind note started). */
+  const backTo = (id: string) => (occasionId || (blind && id) ? `tastings/${encodeURIComponent(id || occasionId || "")}` : null);
   const blindButton = !data.prefs.features.blind ? null : (
     <button type="button" className="label-icon" aria-label="Blind tasting" title="Blind tasting: fill the wine in later, from the line-up photo" onClick={startBlind}>
       <Icon name="blind" />
@@ -199,17 +251,29 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
     }
     setBusy(true);
     try {
-      const saved = draftId ? await updateDraft(data.file.id, draftId, cellsOf(f)) : await addDraft(data.file.id, cellsOf(f));
+      let state = f;
+      let started = "";
+      // A blind note always belongs to a tasting: with none chosen, one starts for that day.
+      if (blind && !state.occasionId) {
+        const id = newTastingId();
+        started = "Blind tasting";
+        await saveOcc({ header: { id, name: started, date: state.date || localToday(), where: state.source.trim() } });
+        state = { ...state, occasionId: id };
+        setF(state);
+      }
+      const saved = draftId ? await updateDraft(data.file.id, draftId, cellsOf(state)) : await addDraft(data.file.id, cellsOf(state));
       saveLocal(null);
       putDraft(saved);
+      const at = occasions.find((t) => t.id === state.occasionId);
+      const title = started || (at ? tastingTitle(at) : "");
       toast({
         text: draftId
           ? "Draft updated."
           : blind
-            ? `${f.name.trim()} saved. Reveal it with the line-up photo under Drafts on the Notes tab.`
+            ? `${f.name.trim()} saved${title ? ` at ${title}` : ""}. Reveal it from the tasting.`
             : "Saved as a draft. Find it under Drafts on the Notes tab.",
       });
-      go("notes");
+      go(backTo(state.occasionId) ?? "notes");
     } catch (e) {
       toast({ text: describeError(e), error: true });
     } finally {
@@ -224,7 +288,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
     try {
       for (const b of bottles) {
         // Anything already typed on this page goes with the first bottle.
-        const base = n === 0 ? f : { ...EMPTY, date: f.date, source: f.source };
+        const base = n === 0 ? f : { ...EMPTY, date: f.date, source: f.source, occasionId: f.occasionId };
         putDraft(await addDraft(data.file.id, toCells(revealNote(base, b, data))));
         n++;
       }
@@ -287,7 +351,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
         }
       }
       toast({ text: isEdit ? "Note saved." : `Tasting note ${saved.tastingId} saved.${leftover}`, error: !!leftover });
-      go(`note/${saved.tastingId}`);
+      go(occasionId && !isEdit ? `tastings/${encodeURIComponent(occasionId)}` : `note/${saved.tastingId}`);
     } catch (e) {
       toast({ text: describeError(e), error: true });
     } finally {
@@ -297,7 +361,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
 
   return (
     <>
-      <a className="back" href={href(isEdit ? `note/${editId}` : "notes")}>← {isEdit ? "Back" : "Notes"}</a>
+      <a className="back" href={href(isEdit ? `note/${editId}` : atOcc ? `tastings/${encodeURIComponent(atOcc.id)}` : "notes")}>← {isEdit ? "Back" : atOcc ? tastingTitle(atOcc) : "Notes"}</a>
 
       {draft && (
         <div className="notice draft-notice">
@@ -543,6 +607,23 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
 
         {/* ---- Context ---- */}
         <Section title="When & where">
+          {(occOptions.length > 0 || !!f.occasionId) && (
+            <Label text="Tasting">
+              <select
+                value={f.occasionId}
+                onChange={(e) => {
+                  autoOcc.current = false;
+                  const t = occasions.find((x) => x.id === e.target.value);
+                  setF((p) => ({ ...p, occasionId: e.target.value, source: p.source || t?.where || "" }));
+                }}
+              >
+                <option value="">None</option>
+                {occOptions.map((t) => (
+                  <option key={t.id} value={t.id}>{tastingTitle(t)}{t.date ? ` · ${tastingDay(t.date)}` : ""}</option>
+                ))}
+              </select>
+            </Label>
+          )}
           <div className="row-2">
             <Label text="Date tasted">
               <input type="date" value={f.date} onChange={text("date")} />
@@ -589,7 +670,7 @@ export default function NoteForm({ editId, wineId, fromId, draftId, date }: { ed
               {draft ? "Update draft" : "Save as draft"}
             </button>
           )}
-          <a href={href(isEdit ? `note/${editId}` : "notes")}>Cancel</a>
+          <a href={href(isEdit ? `note/${editId}` : atOcc ? `tastings/${encodeURIComponent(atOcc.id)}` : "notes")}>Cancel</a>
         </div>
       </form>
     </>

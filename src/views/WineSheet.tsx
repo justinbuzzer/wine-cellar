@@ -14,7 +14,7 @@ import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
 import { spotHref } from "./Storage";
 import { formatDay } from "./WineDetail";
-import { ReservedTags } from "./Reserved";
+import { ReservedTags } from "./Tastings";
 import { Chev } from "../ui";
 
 /** `linkWhere`: the box and rack tags open that box (off in full screen, so tapping one doesn't leave it). */

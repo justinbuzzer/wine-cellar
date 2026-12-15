@@ -91,7 +91,7 @@ export interface BlindStats {
   wines: number;
   dinners: number;
   fields: Record<GuessRow["label"], FieldStat>;
-  byDinner: { date: string | null; wines: number; hits: number; marked: number }[];
+  byDinner: { occasionId: string | null; date: string | null; wines: number; hits: number; marked: number }[];
   grapes: { grape: string; tasted: number; right: number }[];
   mixups: { was: string; said: string; times: number }[];
   /** Vintage: average years off, and on average how much later (positive: you guess younger) than the real one. */
@@ -112,13 +112,15 @@ type BlindNote = {
   dateTasted: string | null;
   blind: boolean;
   guess: BlindGuess | null;
+  /** The tasting it was written at, if any. */
+  occasionId?: string | null;
 };
 
 /** Finished notes tasted blind, with guesses, whose wine is known. */
 export function blindStats(notes: BlindNote[]): BlindStats {
   const done = notes.filter((t) => t.blind && hasGuess(t.guess) && (t.producer || t.wineId));
   const fields = Object.fromEntries((["Grape", "Country", "Region", "Vintage"] as const).map((k) => [k, { hits: 0, exact: 0, marked: 0 }])) as BlindStats["fields"];
-  const dinners = new Map<string, { date: string | null; wines: number; hits: number; marked: number }>();
+  const dinners = new Map<string, { occasionId: string | null; date: string | null; wines: number; hits: number; marked: number }>();
   const grapes = new Map<string, { grape: string; tasted: number; right: number }>();
   const mixups = new Map<string, { was: string; said: string; times: number }>();
   const offs: number[] = [];
@@ -138,11 +140,13 @@ export function blindStats(notes: BlindNote[]): BlindStats {
       }
       if (r.mark === "right") f.exact++;
     }
-    const d = dinners.get(t.dateTasted ?? "") ?? { date: t.dateTasted, wines: 0, hits: 0, marked: 0 };
+    // Each tasting on its own; notes on none, by the day they were tasted.
+    const dk = t.occasionId ? `o:${t.occasionId}` : `d:${(t.dateTasted ?? "").slice(0, 10)}`;
+    const d = dinners.get(dk) ?? { occasionId: t.occasionId ?? null, date: t.dateTasted ? t.dateTasted.slice(0, 10) : null, wines: 0, hits: 0, marked: 0 };
     d.wines++;
     d.hits += hits;
     d.marked += marked;
-    dinners.set(t.dateTasted ?? "", d);
+    dinners.set(dk, d);
 
     const grapeRow = rows[0];
     if (grapeRow.mark !== "none") {

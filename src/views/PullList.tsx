@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { shortName, type Wine } from "../data";
 import { moveBottles, type Move } from "../inventory";
 import { pullKey, pullList, pullText, type PullGroup } from "../lineupmodel";
-import { tastingDay, tastingTitle, type Reservation } from "../reservemodel";
+import { tastingDay, tastingTitle, type Occasion } from "../reservemodel";
 import { href } from "../router";
 import { boxColour, sourceKey, spotName } from "../spots";
 import BoxMap from "./BoxMap";
@@ -46,7 +46,7 @@ function savePull(id: string, s: PullState): void {
 
 const groupName = (g: PullGroup) => (g.spot === null ? "Not placed" : <><Icon name={g.loc === "Home" ? "home" : "box"} /> {spotName(g.spot)}</>);
 
-export default function PullList({ t }: { t: Reservation }) {
+export default function PullList({ t }: { t: Occasion }) {
   const { data, putWine } = useWorkbook();
   const toast = useToast();
   const [state, setState] = useState<PullState>(() => loadPull(t.id));
@@ -125,7 +125,7 @@ export default function PullList({ t }: { t: Reservation }) {
 
   return (
     <>
-      <a className="back" href={href(`reserved/${encodeURIComponent(t.id)}`)}>← {tastingTitle(t)}</a>
+      <a className="back" href={href(`tastings/${encodeURIComponent(t.id)}`)}>← {tastingTitle(t)}</a>
       <div className="card-head">
         <div>
           <h2 className="st-title"><Icon name="box" /> Pull list</h2>

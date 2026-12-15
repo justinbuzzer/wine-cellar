@@ -13,7 +13,7 @@ import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { buildList } from "../winelist";
 import { presetAsking } from "./SellForm";
-import { useHeld } from "./Reserved";
+import { useHeld } from "./Tastings";
 import type { Held } from "../reservemodel";
 
 const money = (n: number) => formatPrice(Math.round(n * 100) / 100, config.currency);
@@ -76,16 +76,15 @@ export default function SaleLists({ arg, sub, subArg }: { arg?: string; sub?: st
   return <Editor id={decodeURIComponent(arg)} addIds={sub === "add" ? ids(subArg) : []} />;
 }
 
-/** Cellar list / Sale lists, at the top of the Wine list tab. */
-export function ListModes({ on }: { on: "list" | "forsale" | "reserved" }) {
+/** Cellar list / Sale lists, at the top of the Wine list tab (tastings are on the Notes tab). */
+export function ListModes({ on }: { on: "list" | "forsale" }) {
   const ft = useWorkbook().data.prefs.features;
-  // Only the Cellar list when selling and reserving are both off.
-  if (!ft.selling && !ft.reserving && on === "list") return null;
+  // Only the Cellar list when selling is off.
+  if (!ft.selling && on === "list") return null;
   return (
     <div className="seg list-modes" role="group" aria-label="Lists">
       <button className={on === "list" ? "on" : ""} onClick={() => go("list")}>Cellar list</button>
-      {(ft.selling || on === "forsale") && <button className={on === "forsale" ? "on" : ""} onClick={() => go("forsale")}>Sale lists</button>}
-      {(ft.reserving || on === "reserved") && <button className={on === "reserved" ? "on" : ""} onClick={() => go("reserved")}>Reserved</button>}
+      <button className={on === "forsale" ? "on" : ""} onClick={() => go("forsale")}>Sale lists</button>
     </div>
   );
 }

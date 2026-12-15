@@ -77,7 +77,7 @@ function ToDo() {
       icon: "glass",
       text: `${tastingTitle(next)}, ${tastingDay(next.date, today)} · ${next.held} bottle${next.held === 1 ? "" : "s"} to pull`,
       go: "Pull list",
-      to: `reserved/${encodeURIComponent(next.id)}/pull`,
+      to: `tastings/${encodeURIComponent(next.id)}/pull`,
       due: daysUntil(next.date!, today) <= 2,
     });
   }

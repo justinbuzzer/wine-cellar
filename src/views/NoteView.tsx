@@ -20,6 +20,7 @@ export default function NoteView({ id }: { id: string }) {
     );
   }
   const inCellar = t.wineId ? data.wines.find((w) => w.wineId === t.wineId) : undefined;
+  const at = t.occasionId ? (data.events ?? []).find((e) => e.id === t.occasionId) : undefined;
   const n = parseNote(t.note);
   const fam = notesLikeNote(t, data.tastings, data.wines);
 
@@ -50,6 +51,11 @@ export default function NoteView({ id }: { id: string }) {
           {t.ageTasted !== null && ` · ${t.ageTasted} years old when tasted`}
           {` · ${t.tastingId}`}
         </p>
+        {at && (
+          <p className="small">
+            <a href={href(`tastings/${encodeURIComponent(at.id)}`)}>At {at.name || "Tasting"} →</a>
+          </p>
+        )}
         <div className="actions">
           <button className="primary" onClick={() => go(`note/new/from/${t.tastingId}`)}>Taste again</button>
           <button onClick={() => go(`note/${t.tastingId}/edit`)}>Edit</button>

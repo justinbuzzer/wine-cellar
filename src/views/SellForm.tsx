@@ -10,7 +10,7 @@ import { formatPct, lastBoughtYear, saleMoney, type Sale } from "../salesmodel";
 import { describeError, useWorkbook } from "../store";
 import { bottles, Stepper, TypeDot, useToast } from "../ui";
 import { placementOf, spotName } from "../spots";
-import { useHeld } from "./Reserved";
+import { useHeld } from "./Tastings";
 import { heldText, type Held } from "../reservemodel";
 import { groupBottles } from "../invoicemodel";
 import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";

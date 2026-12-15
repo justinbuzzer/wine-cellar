@@ -14,14 +14,15 @@ import { openLineUp, undoLineUp, type Pour } from "../lineup";
 import { LOCATIONS, type Location } from "../locations";
 import { EMPTY, toCells, wineFields } from "../noteState";
 import { todayIso } from "../notesmodel";
-import { freeOf, type Held } from "../reservemodel";
+import { defaultOccasion, freeOf, type Held } from "../reservemodel";
+import { useOccasions } from "../occasions";
 import { revealNote } from "../reveal";
 import { go, href } from "../router";
 import { placementOf } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, Stepper, TypeDot, useToast } from "../ui";
 import LabelFill from "./LabelFill";
-import { useHeld } from "./Reserved";
+import { useHeld } from "./Tastings";
 import { sellable, WinePicker } from "./SellForm";
 import { firstSpot, FromSpot } from "./WineDetail";
 
@@ -69,6 +70,7 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
   const { data, putWine, putOpening, removeOpening, putReserves, putDraft, removeDraft } = useWorkbook();
   const toast = useToast();
   const held = useHeld();
+  const occasions = useOccasions();
   const file = data.file.id;
   const byId = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
   const inStock = useMemo(() => data.wines.filter((w) => w.wineId && sellable(w)), [data.wines]);
@@ -173,7 +175,8 @@ export default function OpenBottles({ preselect }: { preselect?: string }) {
 
   /** One draft per wine opened, and per note-only bottle: dated, with the occasion. */
   async function startNotes(wines: Wine[]) {
-    const base = { ...EMPTY, date, source: occasion.trim() };
+    // On the tasting of that day, if there is one.
+    const base = { ...EMPTY, date, source: occasion.trim(), occasionId: defaultOccasion(occasions, date)?.id ?? "" };
     const list: Record<string, Cell>[] = [
       ...wines.map((w) => ({ ...toCells({ ...base, ...wineFields(w) }), Score: "" })),
       ...noteOnly.map((x) => ({ ...toCells(revealNote(base, x.label, data)), Score: "" })),

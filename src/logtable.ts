@@ -20,6 +20,8 @@ export interface LogSpec {
   numeric?: string[];
   /** Shown if the sheet can't be added, e.g. "bottle history". */
   what: string;
+  /** Rows come with their own ID (made by the app), kept as given. */
+  keepIds?: boolean;
 }
 
 /** The table, or null if it hasn't been created yet. */
@@ -44,7 +46,7 @@ function rowRange(snap: TableSnapshot, i: number): string {
 export async function appendLog(wb: Workbook, spec: LogSpec, values: Record<string, Cell>): Promise<Record<string, Cell>> {
   const snap = await readLog(wb, spec.table);
   if (!snap) {
-    values[spec.idHeader] = `${spec.idPrefix}${"1".padStart(spec.idWidth, "0")}`;
+    if (!(spec.keepIds && values[spec.idHeader])) values[spec.idHeader] = `${spec.idPrefix}${"1".padStart(spec.idWidth, "0")}`;
     try {
       await wb.addWorksheet(spec.table);
     } catch (e) {
@@ -63,7 +65,7 @@ export async function appendLog(wb: Workbook, spec: LogSpec, values: Record<stri
   }
 
   const headers = headersOf(snap.values[0]);
-  values[spec.idHeader] = nextId(snap, spec.idHeader, spec.idPrefix, spec.idWidth);
+  if (!(spec.keepIds && values[spec.idHeader])) values[spec.idHeader] = nextId(snap, spec.idHeader, spec.idPrefix, spec.idWidth);
   // A table emptied by Undo keeps one blank row: fill that instead of adding below it.
   const blank = snap.values.findIndex((r, k) => k > 0 && isBlank(r));
   if (blank > 0) {
@@ -92,9 +94,9 @@ export async function appendLogs(wb: Workbook, spec: LogSpec, rows: Record<strin
     snap = await wb.readTable(spec.table);
   }
   const headers = headersOf(snap.values[0]);
-  const first = Number(nextId(snap, spec.idHeader, spec.idPrefix, spec.idWidth).slice(spec.idPrefix.length));
+  const first = spec.keepIds ? 0 : Number(nextId(snap, spec.idHeader, spec.idPrefix, spec.idWidth).slice(spec.idPrefix.length));
   const cells = rest.map((r, i) => {
-    const values = { ...r, [spec.idHeader]: `${spec.idPrefix}${String(first + i).padStart(spec.idWidth, "0")}` };
+    const values = spec.keepIds && r[spec.idHeader] ? { ...r } : { ...r, [spec.idHeader]: `${spec.idPrefix}${String(first + i).padStart(spec.idWidth, "0")}` };
     return headers.map((h) => values[h] ?? "");
   });
   out.push(...cells.map((row) => recordFrom(headers, row)));

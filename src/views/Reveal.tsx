@@ -15,10 +15,16 @@ import LabelFill from "./LabelFill";
  * can be photographed in parts: each part is read on its own and its bottles
  * follow the previous part's, so the order holds across photos.
  */
-export default function Reveal({ onClose }: { onClose: () => void }) {
+export default function Reveal({ onClose, drafts, occasionId }: {
+  onClose: () => void;
+  /** The blind drafts to reveal, in tasting order (else those on no tasting). */
+  drafts?: Draft[];
+  /** The tasting they're at: drafts started for other bottles go on it too. */
+  occasionId?: string;
+}) {
   const { data, putDraft, removeDraft, putTasting } = useWorkbook();
   const toast = useToast();
-  const blind = blindOrder(data.drafts);
+  const blind = drafts ?? blindOrder(data.drafts.filter((d) => !d.note.occasionId));
   const [bottles, setBottles] = useState<LabelResult[] | null>(null);
   /** pair[i] = index of the bottle for blind[i], or -1 for none. */
   const [pair, setPair] = useState<number[]>([]);
@@ -133,7 +139,7 @@ export default function Reveal({ onClose }: { onClose: () => void }) {
       }
       if (startExtra) {
         for (const i of extra) {
-          const state = revealNote(EMPTY, bottles![i], data);
+          const state = revealNote({ ...EMPTY, occasionId: occasionId ?? "" }, bottles![i], data);
           const saved = await addDraft(data.file.id, toCells(state));
           putDraft(saved);
           filled.push({ draft: saved, state });

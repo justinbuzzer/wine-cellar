@@ -9,7 +9,7 @@ import Cellar from "./views/Cellar";
 import { probeReader, useReaderBlockedId } from "./label";
 import WineDetail from "./views/WineDetail";
 import SaleLists from "./views/SaleLists";
-import Reserved, { ReserveGuard } from "./views/Reserved";
+import Tastings, { ReserveGuard, TastingsMove } from "./views/Tastings";
 import { WelcomeCards } from "./views/Welcome";
 import WineList from "./views/WineList";
 import SellForm from "./views/SellForm";
@@ -87,6 +87,7 @@ export default function App({ account }: { account: AccountInfo | null }) {
               <Routes />
             </Suspense>
             <ReserveGuard />
+            <TastingsMove />
             <WelcomeCards />
           </LogoProvider>
         </WorkbookGate>
@@ -191,15 +192,15 @@ function Shell({ tabs, children }: { tabs?: boolean; children: ReactNode }) {
   const section =
     route[0] === "wine" || route[0] === "arrivals" || route[0] === "open" || route[0] === "add" || route[0] === "edit" || route[0] === "purchase" || route[0] === "sell" || route[0] === "stocktake" || route[0] === "storage" || !route[0]
       ? "cellar"
-      : route[0] === "note" || route[0] === "blind"
+      : route[0] === "note" || route[0] === "blind" || route[0] === "tastings" || route[0] === "reserved"
         ? "notes"
         : route[0] === "history" || route[0] === "producers" || route[0] === "sales"
           ? "overview"
-          : route[0] === "forsale" || route[0] === "reserved"
+          : route[0] === "forsale"
             ? "list"
             : route[0];
   const page = route[0] ?? "cellar";
-  const isListPage = page === "cellar" || page === "list" || page === "notes" || page === "overview" || page === "history" || page === "producers" || page === "sales" || page === "groupbuys" || page === "blind";
+  const isListPage = page === "cellar" || page === "list" || page === "notes" || page === "overview" || page === "history" || page === "producers" || page === "sales" || page === "groupbuys" || page === "blind" || page === "tastings";
   return (
     <div className="app">
       <header className="topbar">
@@ -251,9 +252,16 @@ function TestBanner() {
 }
 
 function Routes() {
-  const [page, arg, sub, subArg, extra] = useRoute();
+  const [page, arg, sub, subArg, extra, last] = useRoute();
   if (page === "note") {
     if (arg === "new") {
+      // At a tasting: a note, a blind note, or one for a wine of its line-up (dated when it was drunk).
+      if (sub === "at" && subArg) {
+        const occasionId = subArg;
+        if (extra === "blind") return <NoteForm key={`new-at-${subArg}-blind`} occasionId={occasionId} blindStart />;
+        if (extra) return <NoteForm key={`new-at-${subArg}-${extra}`} occasionId={occasionId} wineId={extra} date={last} />;
+        return <NoteForm key={`new-at-${subArg}`} occasionId={occasionId} />;
+      }
       if (sub === "wine") return <NoteForm key={`new-w-${subArg}-${extra ?? ""}`} wineId={subArg} date={extra} />;
       if (sub === "from") return <NoteForm key={`new-t-${subArg}`} fromId={subArg} />;
       return <NoteForm key="new" />;
@@ -295,8 +303,11 @@ function Routes() {
       return <WineList />;
     case "forsale":
       return <SaleLists key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} arg={arg} sub={sub} subArg={subArg} />;
+    case "tastings":
+      return <Tastings key={`${arg ?? ""}-${sub ?? ""}`} arg={arg} sub={sub} />;
     case "reserved":
-      return <Reserved key={`${arg ?? ""}-${sub ?? ""}`} arg={arg} sub={sub} />;
+      // Old links (the Wine list's Reserved page before tastings moved to the Notes tab).
+      return <Moved to={["tastings", arg, sub].filter(Boolean).join("/")} />;
     case "notes":
       return <Notes />;
     case "overview":
@@ -314,4 +325,12 @@ function Routes() {
     default:
       return <Cellar />;
   }
+}
+
+/** An old address: goes on to where the page is now. */
+function Moved({ to }: { to: string }) {
+  useEffect(() => {
+    window.location.replace(`#/${to}`);
+  }, [to]);
+  return null;
 }

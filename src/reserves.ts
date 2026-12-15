@@ -1,13 +1,19 @@
-// Reserved bottle writes. The "Reserved" table (on its own sheet) is created the
-// first time you reserve a bottle. Every change re-reads the table and finds rows
-// by their RowID, like the app's other tables.
+// Tasting writes: the "Tastings" sheet (a row per tasting) and the "Reserved" sheet
+// (bottles held for one), each made the first time it's needed, and the notes and
+// drafts written at a tasting. Every change re-reads the table and finds rows by
+// their ID, like the app's other tables.
 
-import { toTable, type Cell } from "./data";
+import { headersOf, toTable, type Cell, type Tasting } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
-import { appendLogs, readLog, removeLogs, type LogSpec } from "./logtable";
-import { markChanges, RS_COLUMNS, RS_LATER_COLUMNS, toRsRow, trimChanges, type Cut, type OpenMark, type RsRow } from "./reservemodel";
+import { appendLog, appendLogs, readLog, removeLog, removeLogs, type LogSpec } from "./logtable";
+import {
+  localToday, markChanges, reservations, RS_COLUMNS, RS_LATER_COLUMNS, RS_MOVED_COLUMNS, toRsRow, toTsRow, trimChanges, TS_COLUMNS,
+  type Cut, type OpenMark, type RsRow, type TsRow,
+} from "./reservemodel";
 import { excelSerial } from "./notesmodel";
 import { ensureColumns, locateById, setCells } from "./tableops";
+import { linkNotesIn } from "./notes";
+import { linkDraftsIn, type Draft } from "./drafts";
 
 export const RS_SPEC: LogSpec = {
   table: "Reserved",
@@ -22,6 +28,132 @@ export const RS_SPEC: LogSpec = {
 
 export function readReserves(wb: Workbook) {
   return readLog(wb, RS_SPEC.table);
+}
+
+export const TS_SPEC: LogSpec = {
+  table: "Tastings",
+  columns: TS_COLUMNS,
+  idHeader: "TastingID",
+  idPrefix: "RT-",
+  idWidth: 4,
+  keepIds: true,
+  formats: { Date: "d mmm yyyy", Added: "d mmm yyyy" },
+  what: "tastings",
+};
+
+/** The Tastings sheet's table, or null until it's made. */
+export function readTastingList(wb: Workbook) {
+  return readLog(wb, TS_SPEC.table);
+}
+
+/** The Reserved table still has the tasting's name, date and note on every row (from before the Tastings sheet). */
+export const hasMovedColumns = (snap: TableSnapshot | null): boolean =>
+  !!snap && RS_MOVED_COLUMNS.some((c) => headersOf(snap.values[0]).includes(c));
+
+async function eventRows(wb: Workbook): Promise<TsRow[]> {
+  const snap = await readTastingList(wb);
+  return snap ? toTable(snap.values).rows.map(toTsRow).filter((e) => e.id) : [];
+}
+
+/**
+ * Puts on the Tastings sheet every tasting known only from its reserved rows (the
+ * name, date and note the first version kept on each row). Makes the sheet if
+ * need be. Returns the table afterwards (null if there's still none).
+ */
+async function moveHeadersIn(wb: Workbook): Promise<TableSnapshot | null> {
+  const snap = await readTastingList(wb);
+  const held = await readReserves(wb);
+  if (!hasMovedColumns(held)) return snap;
+  const have = new Set(snap ? toTable(snap.values).rows.map(toTsRow).map((e) => e.id) : []);
+  const rows = toTable(held!.values).rows.map(toRsRow).filter((r) => r.rowId && r.tastingId);
+  const legacy = reservations(rows).filter((t) => !have.has(t.id));
+  if (!legacy.length) return snap;
+  const today = localToday();
+  await appendLogs(wb, TS_SPEC, legacy.map((t) => {
+    const added = t.rows.map((r) => r.added).filter((a): a is string => !!a).sort()[0] ?? today;
+    return { TastingID: t.id, Tasting: t.name, Date: t.date ? excelSerial(t.date) : "", Where: t.where, Added: excelSerial(added) };
+  }));
+  return readTastingList(wb);
+}
+
+/** A tasting's row on the Tastings sheet. */
+export interface Header {
+  id: string;
+  name: string;
+  date: string | null;
+  where: string;
+}
+
+/** Adds the tasting to the Tastings sheet, or changes its name, date or who/where. */
+async function putHeaderIn(wb: Workbook, h: Header): Promise<void> {
+  const snap = await moveHeadersIn(wb);
+  const cells: Record<string, Cell> = { Tasting: h.name.trim(), Date: h.date ? excelSerial(h.date) : "", Where: h.where.trim() };
+  if (snap) {
+    const idCol = headersOf(snap.values[0]).indexOf(TS_SPEC.idHeader);
+    if (snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === h.id)) {
+      await setCells(wb, locateById(snap, TS_SPEC.idHeader, h.id, "Tasting"), cells);
+      return;
+    }
+  }
+  await appendLog(wb, TS_SPEC, { TastingID: h.id, ...cells, Added: excelSerial(localToday()) });
+}
+
+/** One change to a tasting, made in one workbook session. */
+export interface OccasionChange {
+  /** Make the tasting, or change its name, date or who/where. */
+  header?: Header;
+  /** Bottles held for it: rows to change, add or take off. */
+  rows?: RsWrite;
+  /** Notes and drafts to put on a tasting (or, with to: "", take off theirs). */
+  link?: { notes: string[]; drafts: string[]; to: string };
+  /** Take the tasting off the Tastings sheet. */
+  drop?: string;
+}
+
+export interface OccasionResult {
+  events: TsRow[];
+  rows: RsRow[];
+  /** Notes and drafts changed. */
+  notes: Tasting[];
+  drafts: Draft[];
+}
+
+/**
+ * The one way a tasting is written: made or changed, its bottles reserved or freed,
+ * notes and drafts put on it or taken off, or deleted. Returns the Tastings sheet
+ * and the reserved rows afterwards, and the notes and drafts changed.
+ */
+export function saveOccasion(itemId: string, c: OccasionChange): Promise<OccasionResult> {
+  return withSession(itemId, async (wb) => {
+    if (c.header) await putHeaderIn(wb, c.header);
+    if (c.rows) await apply(wb, c.rows);
+    const notes = c.link ? await linkNotesIn(wb, c.link.notes, c.link.to) : [];
+    const drafts = c.link ? await linkDraftsIn(wb, c.link.drafts, c.link.to) : [];
+    if (c.drop) await removeLog(wb, TS_SPEC, c.drop);
+    return { events: await eventRows(wb), rows: await allRows(wb), notes, drafts };
+  });
+}
+
+/**
+ * Once: moves the tastings the first version kept on the Reserved sheet to the
+ * Tastings sheet, puts each one's notes and drafts on it (`links`), then takes the
+ * name, date and note columns off the Reserved sheet. Running it again changes nothing.
+ */
+export function moveTastings(itemId: string, links: { notes: { id: string; to: string }[]; drafts: { id: string; to: string }[] }): Promise<OccasionResult> {
+  return withSession(itemId, async (wb) => {
+    await moveHeadersIn(wb);
+    const have = new Set((await eventRows(wb)).map((e) => e.id));
+    const held = await readReserves(wb);
+    const ids = new Set(held ? toTable(held.values).rows.map(toRsRow).map((r) => r.tastingId).filter(Boolean) : []);
+    const missing = [...ids].filter((id) => !have.has(id));
+    if (missing.length) throw new Error(`${missing.length} tasting${missing.length === 1 ? "" : "s"} couldn't be put on the Tastings sheet. Nothing was taken off the Reserved sheet.`);
+    const notes: Tasting[] = [];
+    const drafts: Draft[] = [];
+    for (const to of new Set(links.notes.map((l) => l.to))) notes.push(...(await linkNotesIn(wb, links.notes.filter((l) => l.to === to).map((l) => l.id), to)));
+    for (const to of new Set(links.drafts.map((l) => l.to))) drafts.push(...(await linkDraftsIn(wb, links.drafts.filter((l) => l.to === to).map((l) => l.id), to)));
+    if (held) for (const c of RS_MOVED_COLUMNS) if (headersOf(held.values[0]).includes(c)) await wb.deleteTableColumn(RS_SPEC.table, c);
+    return { events: await eventRows(wb), rows: await allRows(wb), notes, drafts };
+  });
 }
 
 /** The table with every column the app writes (columns added since it was made are added now). */
@@ -64,13 +196,13 @@ export function changeReserves(itemId: string, change: RsWrite): Promise<RsRow[]
   });
 }
 
-/** A new row's cells (dates as Excel dates). */
+/** A new row's cells (dates as Excel dates). The tasting's name and date are on the Tastings sheet. */
 export function rowCells(
-  r: Omit<RsRow, "rowId" | "added" | "opened" | "openIds" | "pour"> & Partial<Pick<RsRow, "opened" | "openIds" | "pour">>,
+  r: Pick<RsRow, "tastingId" | "wineId" | "producer" | "name" | "vintage" | "bottles"> & Partial<Pick<RsRow, "opened" | "openIds" | "pour">>,
   added: string,
 ): Record<string, Cell> {
   return {
-    TastingID: r.tastingId, Tasting: r.tasting, Date: r.date ? excelSerial(r.date) : "", Note: r.note,
+    TastingID: r.tastingId,
     WineID: r.wineId, Producer: r.producer ?? "", Name: r.name ?? "", Vintage: r.vintage ?? "",
     Bottles: r.bottles, Added: excelSerial(added),
     Opened: r.opened || "", OpenIDs: (r.openIds ?? []).join(", "), Pour: r.pour ?? "",

@@ -8,13 +8,13 @@ import { useMemo, useState } from "react";
 import { shortName } from "../data";
 import { openLineUp, undoLineUp, type Pour } from "../lineup";
 import { pickSources } from "../lineupmodel";
-import { localToday, tastingTitle, type Reservation } from "../reservemodel";
+import { localToday, tastingTitle, type Occasion } from "../reservemodel";
 import { sourceLabel } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { loadPull } from "./PullList";
 
-export default function OpenLineUp({ t, only, onClose }: { t: Reservation; only?: string; onClose: () => void }) {
+export default function OpenLineUp({ t, only, onClose }: { t: Occasion; only?: string; onClose: () => void }) {
   const { data, putWine, putOpening, removeOpening, putReserves } = useWorkbook();
   const toast = useToast();
   const today = localToday();

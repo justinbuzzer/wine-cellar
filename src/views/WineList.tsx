@@ -3,7 +3,7 @@ import { config } from "../config";
 import { formatPrice, shortName, type Wine } from "../data";
 import WineSheet from "./WineSheet";
 import { ListModes } from "./SaleLists";
-import { useHeld } from "./Reserved";
+import { useHeld } from "./Tastings";
 import { activeLocations, placeName } from "../locations";
 import { href } from "../router";
 import { useWorkbook } from "../store";

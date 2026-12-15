@@ -46,6 +46,8 @@ export interface NoteState {
   guessCountry: string;
   guessRegion: string;
   guessVintage: string;
+  /** The tasting it belongs to (its ID), or "". */
+  occasionId: string;
 }
 
 const s = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -58,6 +60,7 @@ export const EMPTY: NoteState = {
   score: null, quality: "", ageing: "", noteFree: "",
   date: todayIso(), year: "", source: "", vessel: "", viticulture: "",
   blind: false, guessGrapes: [], guessCountry: "", guessRegion: "", guessVintage: "",
+  occasionId: "",
 };
 
 export type WineFields = Pick<Wine, "wineId" | "producer" | "name" | "vintage" | "type" | "country" | "region" | "location" | "varietal" | "blend" | "alcohol" | "price">;
@@ -90,6 +93,7 @@ export function fromTasting(t: Tasting): NoteState {
     vessel: s(t.vessel), viticulture: s(t.viticulture),
     blind: t.blind, guessGrapes: splitTerms(t.guess?.grape), guessCountry: s(t.guess?.country),
     guessRegion: s(t.guess?.region), guessVintage: s(t.guess?.vintage),
+    occasionId: s(t.occasionId),
   };
 }
 
@@ -135,6 +139,8 @@ export function toCells(f: NoteState): Record<string, Cell> {
     "Guess Country": f.guessCountry.trim(),
     "Guess Region": f.guessRegion.trim(),
     "Guess Vintage": /^nv$/i.test(f.guessVintage.trim()) ? "NV" : f.guessVintage.trim(),
+    // The tasting it was written at (blank if none).
+    Tasting: f.occasionId,
   };
 }
 

@@ -57,6 +57,9 @@ export const TASTING_COLUMNS = [
   "Age Tasted", "Date Tasted",
 ] as const;
 
+/** Linking a note (or draft) to its tasting: added to Tasted and Drafts the first time it's needed. */
+export const LINK_COLUMNS = ["Tasting"] as const;
+
 export interface SchemaCheck {
   missing: string[];
   extra: string[];
@@ -227,6 +230,8 @@ export interface Tasting {
   blind: boolean;
   /** What you guessed when tasting it blind. */
   guess: BlindGuess | null;
+  /** The tasting it was written at (its TastingID on the Tastings sheet), from the "Tasting" column. */
+  occasionId: string | null;
 }
 
 export function toTasting(r: Record<string, Cell>): Tasting {
@@ -270,6 +275,7 @@ export function toTasting(r: Record<string, Cell>): Tasting {
       region: str(r["Guess Region"] ?? null),
       vintage: str(r["Guess Vintage"] ?? null),
     },
+    occasionId: str(r["Tasting"] ?? null),
   };
 }
 

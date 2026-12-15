@@ -37,8 +37,8 @@ import { readPurchases } from "./purchases";
 import { toPurchase, type Purchase } from "./purchasemodel";
 import { readSaleLists } from "./salelists";
 import { toSlRow, type SlRow } from "./salelistmodel";
-import { readReserves } from "./reserves";
-import { toRsRow, type RsRow } from "./reservemodel";
+import { hasMovedColumns, readReserves, readTastingList } from "./reserves";
+import { toRsRow, toTsRow, withHeaders, type RsRow, type TsRow } from "./reservemodel";
 
 export interface WorkbookData {
   file: DriveItem;
@@ -75,8 +75,12 @@ export interface WorkbookData {
   purchases: Purchase[];
   /** Wines on your sale lists (the "SaleLists" table; empty until the first list). */
   saleLists: SlRow[];
-  /** Bottles held back for tastings (the "Reserved" table; empty until the first). */
+  /** Bottles held back for tastings (the "Reserved" table; empty until the first), with their tasting's name and date. */
   reserved: RsRow[];
+  /** Tastings, planned and done (the "Tastings" table; null until it's made). */
+  events: TsRow[] | null;
+  /** The Reserved table still repeats each tasting's name, date and note (they move to the Tastings table once). */
+  reservedOld: boolean;
 }
 
 export function describeError(e: unknown): string {
@@ -98,7 +102,7 @@ export function describeError(e: unknown): string {
 export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
   const wb = Workbook.reader(file.id);
   const start = performance.now();
-  const [inv, tas, hist, sold, drafts, settings, groups, bought, forSale, held, ...lists] = await Promise.all([
+  const [inv, tas, hist, sold, drafts, settings, groups, bought, forSale, held, occasions, ...lists] = await Promise.all([
     timed(() => wb.readTable(config.tables.inventory)),
     timed(() => wb.readTable(config.tables.tastings)),
     timed(() => readHistory(wb)),
@@ -109,6 +113,7 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
     timed(() => readPurchases(wb)),
     timed(() => readSaleLists(wb)),
     timed(() => readReserves(wb)),
+    timed(() => readTastingList(wb)),
     ...config.lists.map((n) => timed(() => wb.readNamedList(n))),
   ]);
   const invTable = toTable(inv.value.values);
@@ -129,7 +134,12 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
     groupBuys: rowsOf(groups.value).map(toGbRow).filter((r) => r.rowId && r.groupId),
     purchases: rowsOf(bought.value).map(toPurchase).filter((p) => p.purchaseId),
     saleLists: rowsOf(forSale.value).map(toSlRow).filter((r) => r.rowId && r.listId),
-    reserved: rowsOf(held.value).map(toRsRow).filter((r) => r.rowId && r.tastingId),
+    events: occasions.value ? rowsOf(occasions.value).map(toTsRow).filter((e) => e.id) : null,
+    reserved: withHeaders(
+      rowsOf(held.value).map(toRsRow).filter((r) => r.rowId && r.tastingId),
+      occasions.value ? rowsOf(occasions.value).map(toTsRow).filter((e) => e.id) : null,
+    ),
+    reservedOld: hasMovedColumns(held.value),
     file,
     wines: invTable.rows.filter(hasContent).map(toWine),
     tastings: tasTable.rows.filter(hasContent).map(toTasting),
@@ -148,6 +158,7 @@ export async function loadWorkbook(file: DriveItem): Promise<WorkbookData> {
       { label: `Table "Purchases"${bought.value ? "" : " (not created yet)"}`, ms: bought.ms },
       { label: `Table "SaleLists"${forSale.value ? "" : " (not created yet)"}`, ms: forSale.ms },
       { label: `Table "Reserved"${held.value ? "" : " (not created yet)"}`, ms: held.ms },
+      { label: `Table "Tastings"${occasions.value ? "" : " (not created yet)"}`, ms: occasions.ms },
       { label: `${config.lists.length} dropdown lists (slowest)`, ms: Math.max(...lists.map((l) => l.ms)) },
     ],
     totalMs: Math.round(performance.now() - start),
@@ -182,6 +193,8 @@ interface Store {
   putSaleLists(rows: SlRow[]): void;
   /** Replace the reserved rows after a write (writes return them all). */
   putReserves(rows: RsRow[]): void;
+  /** Replace the Tastings table after a write (`moved`: the Reserved table no longer repeats their names). */
+  putEvents(events: TsRow[], moved?: boolean): void;
   changeFile(): void;
 }
 
@@ -242,7 +255,7 @@ function changedWines(before: WorkbookData["wines"] | undefined, after: Workbook
 }
 
 /** Bump when WorkbookData changes shape, so an old offline copy is ignored. */
-const SNAPSHOT_VERSION = 9;
+const SNAPSHOT_VERSION = 10;
 
 function snapshotKey(): string {
   return `v${SNAPSHOT_VERSION}:${import.meta.env.MODE}:${msal.getActiveAccount()?.homeAccountId ?? "none"}`;
@@ -525,7 +538,14 @@ function StoreValue({
     putGroupBuys: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, groupBuys: rows } })),
     putPurchases: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, purchases: rows } })),
     putSaleLists: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, saleLists: rows } })),
-    putReserves: (rows) => setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, reserved: rows } })),
+    putReserves: (rows) =>
+      setPhase((p) => (p.kind !== "loaded" ? p : { kind: "loaded", data: { ...p.data, reserved: withHeaders(rows, p.data.events) } })),
+    putEvents: (events, moved) =>
+      setPhase((p) =>
+        p.kind !== "loaded"
+          ? p
+          : { kind: "loaded", data: { ...p.data, events, reserved: withHeaders(p.data.reserved, events), reservedOld: moved ? false : p.data.reservedOld } },
+      ),
     changeFile: () => {
       storeItemId(null);
       void search();

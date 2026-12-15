@@ -14,7 +14,7 @@ import { ForSaleSheet } from "./SaleLists";
 import { vintageBucket, vintageBuckets } from "../overview";
 import { spendOn } from "../spend";
 import { isSetUp, placementOf } from "../spots";
-import { useHeld } from "./Reserved";
+import { useHeld } from "./Tastings";
 import { freeOf, reservedOf } from "../reservemodel";
 
 type StatusFilter = "current" | "cellar" | "nya" | "finished" | "everything";

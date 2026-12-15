@@ -305,6 +305,16 @@ export class Workbook {
     await this.req("POST", `/tables/${enc(table)}/columns/add`, { index: null, values: values.map((r) => r.map((v) => v ?? "")) });
   }
 
+  /** Removes a table's column (by its header), with its cells; does nothing if it's already gone. */
+  async deleteTableColumn(table: string, header: string): Promise<void> {
+    try {
+      await this.req("DELETE", `/tables/${enc(table)}/columns/${enc(header)}`);
+    } catch (e) {
+      if (e instanceof GraphError && (e.status === 404 || /notfound/i.test(e.code))) return;
+      throw e;
+    }
+  }
+
   /** Appends a row to a table. Returns the new row's 0-based index and its values. */
   async addRow(table: string, row: Cell[]): Promise<{ index: number; values: Cell[][] }> {
     return this.req("POST", `/tables/${enc(table)}/rows`, { values: [row.map((v) => v ?? "")] });

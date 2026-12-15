@@ -796,9 +796,10 @@ button.gb-person-head, button.gb-person-head:hover:not(:disabled) {
 .drafts-head .drafts-toggle { flex: 1; }
 .draft-row { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .drafts-hint { margin: 0 0 8px; }
-.draft-pick { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-.draft-pick input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
-.draft-pick.on { background: var(--badge-bg); }
+.draft-pick, .note-pick { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.draft-pick input, .note-pick input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.note-pick .result-body { flex: 1; min-width: 0; }
+.draft-pick.on, .note-pick.on { background: var(--badge-bg); }
 button.danger { color: var(--warn); border-color: var(--warn); }
 button.danger:disabled { color: var(--muted); border-color: var(--border); }
 .drafts-list { padding-bottom: 4px; }
@@ -1716,3 +1717,10 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 
 /* Where the Cellar draws its next cards (just below the last one drawn) */
 .more-cards { height: 1px; }
+
+/* Tastings: notes that look like one, and the note buttons on a tasting's page. */
+.tasting-hint { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.tasting-hint-text { flex: 1; min-width: 0; }
+.tasting-hint .primary { flex: none; white-space: nowrap; }
+.rs-note-row { margin: 12px 0 0; }
+.rs-note-row button { flex: 1; }

@@ -7,7 +7,10 @@ import { describeError, useWorkbook } from "../store";
 import { deleteDrafts, formatSaved, newestDrafts, type Draft } from "../drafts";
 import { labelReaderOn } from "../label";
 import Reveal from "./Reveal";
-import { Chev, FilterChip, FilterHeader, metaLine, restoreListPosition, TypeDot, typeName, useLongPress, useToast, ScoreBadge } from "../ui";
+import { Chev, FilterChip, FilterHeader, metaLine, Modal, restoreListPosition, TypeDot, typeName, useLongPress, useToast, ScoreBadge } from "../ui";
+import { newTastingId, noteGroups, tastingDay, tastingTitle, type NoteGroup } from "../reservemodel";
+import { useOccasions, useSaveOccasion } from "../occasions";
+import { blindOrder } from "../reveal";
 
 // Kept outside the component so the search survives opening a note and coming back.
 let saved: NoteQuery = EMPTY_QUERY;
@@ -35,6 +38,18 @@ export default function Notes() {
   const { data } = useWorkbook();
   const [f, setF] = useState<NoteQuery>(saved);
   const [shown, setShown] = useState(savedShown);
+  // Press and hold a note to select notes, to make a tasting of them or add them to one.
+  const tastingsOn = data.prefs.features.reserving || data.prefs.features.blind;
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const hold = useLongPress();
+  const occasionNames = useMemo(() => new Map((data.events ?? []).map((e) => [e.id, e.name] as const)), [data.events]);
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      const s = new Set(p);
+      if (s.has(id)) s.delete(id);
+      else s.add(id);
+      return s.size ? s : null;
+    });
   const update = (p: Partial<NoteQuery>) => {
     setF((prev) => (saved = { ...prev, ...p }));
     setShown((savedShown = PAGE));
@@ -166,19 +181,173 @@ export default function Notes() {
             </FilterChip>
       </FilterHeader>
 
+      {tastingsOn && <TastingHints />}
+
       <DraftsBox drafts={data.drafts} />
 
       {results.length === 0 ? (
         <p className="muted center-text">No notes match.</p>
       ) : (
         <section className="card notes-list">
-          {results.slice(0, shown).map((t) => <ResultRow key={t.tastingId} t={t} words={words} />)}
+          {results.slice(0, shown).map((t) => {
+            const id = t.tastingId ?? "";
+            const at = t.occasionId ? occasionNames.get(t.occasionId) : undefined;
+            if (picked) {
+              return (
+                <label key={id} className={picked.has(id) ? "tasting-row note-pick on" : "tasting-row note-pick"} onClickCapture={hold.swallow}>
+                  <input type="checkbox" checked={picked.has(id)} onChange={() => toggle(id)} />
+                  <ResultBody t={t} words={words} at={at} />
+                </label>
+              );
+            }
+            return <ResultRow key={id} t={t} words={words} at={at} hold={tastingsOn ? hold.bind(() => setPicked(new Set([id]))) : undefined} />;
+          })}
           {results.length > shown && (
             <button className="show-more" onClick={() => setShown((savedShown = shown + PAGE))}>
               Show more ({(results.length - shown).toLocaleString()} left)
             </button>
           )}
         </section>
+      )}
+      {picked && <PickedBar notes={data.tastings.filter((t) => picked.has(t.tastingId ?? ""))} onDone={() => setPicked(null)} />}
+    </>
+  );
+}
+
+// ---- notes into tastings ------------------------------------------------------------
+
+const DISMISSED = "wc.tastingHints.dismissed";
+const dismissed = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(DISMISSED) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+};
+const day10 = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
+
+/** A new tasting for these notes and drafts: dated and placed as they are, named for what it was. */
+function headerFor(notes: Tasting[], drafts: Draft[]) {
+  const all = [...notes, ...drafts.map((d) => d.note)];
+  const dates = [...new Set(all.map((n) => day10(n.dateTasted)).filter((d): d is string => !!d))].sort();
+  const sources = [...new Set(all.map((n) => (n.source ?? "").trim()).filter(Boolean))];
+  const blind = all.some((n) => n.blind);
+  return { id: newTastingId(), name: blind ? "Blind tasting" : "Tasting", date: dates[0] ?? null, where: sources.length === 1 ? sources[0] : "" };
+}
+
+/** Dated notes from one day and one place, not on a tasting yet: one tap makes them one. */
+function TastingHints() {
+  const { data } = useWorkbook();
+  const saveIt = useSaveOccasion();
+  const toast = useToast();
+  const [gone, setGone] = useState(dismissed);
+  const [busy, setBusy] = useState("");
+  const groups = useMemo(() => noteGroups(data.tastings, data.drafts).filter((g) => !gone.includes(g.key)).slice(0, 3), [data.tastings, data.drafts, gone]);
+  if (!groups.length) return null;
+  const dismiss = (g: NoteGroup) => {
+    const next = [...gone, g.key];
+    localStorage.setItem(DISMISSED, JSON.stringify(next));
+    setGone(next);
+  };
+  async function make(g: NoteGroup) {
+    const h = headerFor(g.notes, g.drafts);
+    setBusy(g.key);
+    try {
+      await saveIt({ header: h, link: { notes: g.notes.map((n) => n.tastingId ?? "").filter(Boolean), drafts: g.drafts.map((d) => d.draftId), to: h.id } });
+      go(`tastings/${encodeURIComponent(h.id)}`);
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+      setBusy("");
+    }
+  }
+  return (
+    <>
+      {groups.map((g) => {
+        const n = g.notes.length + g.drafts.length;
+        const blind = g.notes.some((x) => x.blind) || g.drafts.some((x) => x.note.blind);
+        return (
+          <section key={g.key} className="card tasting-hint">
+            <span className="tasting-hint-text">
+              <Icon name={blind ? "blind" : "glass"} /> <strong>{n} notes</strong> on {tastingDay(g.date)}
+              {g.source && <span className="muted"> · {g.source}</span>}
+            </span>
+            <button type="button" className="primary small" disabled={!!busy} onClick={() => void make(g)}>
+              {busy === g.key ? "Making…" : "Make it a tasting"}
+            </button>
+            <button type="button" className="link" aria-label="Not a tasting" title="Not a tasting" onClick={() => dismiss(g)}>✕</button>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/** Notes picked by press and hold: a new tasting of them, or onto one you have. */
+function PickedBar({ notes, onDone }: { notes: Tasting[]; onDone: () => void }) {
+  const saveIt = useSaveOccasion();
+  const occasions = useOccasions();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const ids = notes.map((n) => n.tastingId ?? "").filter(Boolean);
+  // Tastings to add them to: closest in date first.
+  const near = useMemo(() => {
+    const d = day10(notes.find((n) => day10(n.dateTasted))?.dateTasted ?? null);
+    const at = (s: string | null) => (s ? Date.parse(`${s}T00:00:00`) : 0);
+    return [...occasions].sort((a, b) => (d ? Math.abs(at(a.date) - at(d)) - Math.abs(at(b.date) - at(d)) : 0));
+  }, [occasions, notes]);
+  async function run(c: Parameters<typeof saveIt>[0], id: string, text: string) {
+    setBusy(true);
+    try {
+      await saveIt(c);
+      onDone();
+      toast({ text, action: { label: "View", run: () => go(`tastings/${encodeURIComponent(id)}`) } });
+    } catch (e) {
+      toast({ text: describeError(e), error: true });
+      setBusy(false);
+    }
+  }
+  const many = `${ids.length} note${ids.length === 1 ? "" : "s"}`;
+  return (
+    <>
+      <div className="select-bar">
+        <span><strong>{ids.length}</strong> note{ids.length === 1 ? "" : "s"}</span>
+        <button type="button" className="link" onClick={onDone}>Cancel</button>
+        <span className="select-actions">
+          <button type="button" disabled={busy || !ids.length || !occasions.length} onClick={() => setChoosing(true)}>Add to…</button>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !ids.length}
+            onClick={() => {
+              const h = headerFor(notes, []);
+              void run({ header: h, link: { notes: ids, drafts: [], to: h.id } }, h.id, `New tasting made of ${many}.`);
+            }}
+          >
+            <Icon name="glass" /> New tasting
+          </button>
+        </span>
+      </div>
+      {choosing && (
+        <Modal title={`Add ${many} to…`} onClose={() => setChoosing(false)}>
+          <div className="choice-list">
+            {near.slice(0, 20).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="choice"
+                disabled={busy}
+                onClick={() => {
+                  setChoosing(false);
+                  void run({ link: { notes: ids, drafts: [], to: t.id } }, t.id, `${many} added to ${tastingTitle(t)}.`);
+                }}
+              >
+                <span>{tastingTitle(t)}</span>
+                <span className="muted small">{[t.date ? tastingDay(t.date) : null, t.where || null].filter(Boolean).join(" · ")}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
       )}
     </>
   );
@@ -196,6 +365,9 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
   const hold = useLongPress();
   if (!drafts.length) return null;
   const list = newestDrafts(drafts);
+  const occasionName = (id: string) => (data.events ?? []).find((e) => e.id === id)?.name;
+  // Blind drafts on a tasting are revealed from the tasting; this is for any others.
+  const looseBlind = blindOrder(drafts.filter((d) => !d.note.occasionId)).length > 0;
   const selecting = picked !== null;
   const ticked = list.filter((d) => picked?.has(d.draftId));
   const toggle = (id: string) =>
@@ -278,6 +450,7 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
                   {d.saved ? `Saved ${formatSaved(d.saved)} · ` : ""}
                   {progress}
                   {n.source ? ` · ${n.source}` : ""}
+                  {n.occasionId && occasionName(n.occasionId) ? <> · <Icon name="glass" /> {occasionName(n.occasionId)}</> : null}
                 </div>
               </>
             );
@@ -314,7 +487,7 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
               </button>
             </div>
           )}
-          {!selecting && labelReaderOn() &&
+          {!selecting && labelReaderOn() && looseBlind &&
             (revealing ? (
               <Reveal onClose={() => setRevealing(false)} />
             ) : (
@@ -339,10 +512,7 @@ function Hl({ text, words }: { text: string | number | null; words: string[] }) 
   );
 }
 
-function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
-  const matchesIn = (s: string | null) => !!s && words.some((w) => fold(s).includes(w));
-  const showTaste = t.taste && t.taste !== t.nose && matchesIn(t.taste);
-  const showNote = t.note && (matchesIn(t.note) || !words.length);
+function ResultRow({ t, words, at, hold }: { t: Tasting; words: string[]; at?: string; hold?: ReturnType<ReturnType<typeof useLongPress>["bind"]> }) {
   return (
     <a
       className="tasting-row note-link result"
@@ -351,7 +521,20 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
       onClick={() => {
         lastOpened = t.tastingId;
       }}
+      {...hold}
     >
+      <ResultBody t={t} words={words} at={at} />
+    </a>
+  );
+}
+
+/** A note in the list: score, wine, where it's from, when and at which tasting, and its words. */
+function ResultBody({ t, words, at }: { t: Tasting; words: string[]; at?: string }) {
+  const matchesIn = (s: string | null) => !!s && words.some((w) => fold(s).includes(w));
+  const showTaste = t.taste && t.taste !== t.nose && matchesIn(t.taste);
+  const showNote = t.note && (matchesIn(t.note) || !words.length);
+  return (
+    <div className="result-body">
       <div className="result-head">
         <ScoreBadge score={t.score} />
         <div className="result-wine">
@@ -366,24 +549,28 @@ function ResultRow({ t, words }: { t: Tasting; words: string[] }) {
           <div className="muted small">
             {t.dateTasted ?? t.yearTasted}
             {t.source && <> · <Hl text={t.source} words={words} /></>}
+            {at && at.trim().toLowerCase() !== (t.source ?? "").trim().toLowerCase() && <> · <Icon name="glass" /> {at}</>}
           </div>
         </div>
       </div>
       {t.nose && <p className="tasting-text clamp"><Hl text={t.nose} words={words} /></p>}
       {showTaste && <p className="tasting-text clamp"><span className="muted">Palate:</span> <Hl text={t.taste} words={words} /></p>}
       {showNote && <p className="tasting-text clamp"><Hl text={t.note} words={words} /></p>}
-    </a>
+    </div>
   );
 }
 
-/** Notes and your blind-tasting results, one switch at the top of each (like the Wine list's). */
-export function NotesModes({ on }: { on: "notes" | "blind" }) {
-  const blindOn = useWorkbook().data.prefs.features.blind;
-  if (!blindOn && on === "notes") return null;
+/** Notes, tastings and your blind-tasting results, one switch at the top of each (like the Wine list's). */
+export function NotesModes({ on }: { on: "notes" | "tastings" | "blind" }) {
+  const ft = useWorkbook().data.prefs.features;
+  const tastings = ft.reserving || ft.blind || on === "tastings";
+  const blind = ft.blind || on === "blind";
+  if (!tastings && !blind) return null;
   return (
-    <div className="seg list-modes" role="group" aria-label="Notes or blind results">
+    <div className="seg list-modes" role="group" aria-label="Notes, tastings or blind results">
       <button className={on === "notes" ? "on" : ""} onClick={() => go("notes")}>Notes</button>
-      <button className={on === "blind" ? "on" : ""} onClick={() => go("blind")}>Blind</button>
+      {tastings && <button className={on === "tastings" ? "on" : ""} onClick={() => go("tastings")}>Tastings</button>}
+      {blind && <button className={on === "blind" ? "on" : ""} onClick={() => go("blind")}>Blind</button>}
     </div>
   );
 }

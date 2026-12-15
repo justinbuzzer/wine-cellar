@@ -8,7 +8,8 @@ import type { Opening } from "./historymodel";
 import type { Location } from "./locations";
 import { scoreGuess, hasGuess } from "./blindmodel";
 import { sourceKey, sourcesOf, spotName, type Source } from "./spots";
-import { localToday, type Reservation, type RsRow } from "./reservemodel";
+import { localToday, reservations, type Occasion, type RsRow } from "./reservemodel";
+import { blindOrder, isBlind } from "./reveal";
 
 // ---- where to pull bottles from --------------------------------------------------------
 
@@ -63,7 +64,7 @@ const spotOrder = (a: string | null, b: string | null) =>
   a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b, undefined, { numeric: true });
 
 /** The bottles still held for a tasting, by where they are: K Cellars boxes, Home racks, then not arrived yet. */
-export function pullList(t: Reservation, wines: Map<string, Wine>, picks: Record<string, string> = {}): PullGroup[] {
+export function pullList(t: Occasion, wines: Map<string, Wine>, picks: Record<string, string> = {}): PullGroup[] {
   const groups: PullGroup[] = [];
   const group = (loc: PullGroup["loc"], spot: string | null) => {
     let g = groups.find((x) => x.loc === loc && x.spot === spot);
@@ -91,7 +92,7 @@ export function pullList(t: Reservation, wines: Map<string, Wine>, picks: Record
 const title = (w: Pick<Wine, "producer" | "name" | "vintage">) => [w.producer, shortName(w), w.vintage].filter(Boolean).join(" ");
 
 /** The pull list as text, to send to whoever fetches the bottles. */
-export function pullText(t: Reservation, groups: PullGroup[], when: string): string {
+export function pullText(t: Occasion, groups: PullGroup[], when: string): string {
   const out: string[] = [[t.name || "Tasting", when].filter(Boolean).join(" · ")];
   let loc: PullGroup["loc"] | null = null;
   for (const g of groups) {
@@ -123,7 +124,7 @@ export function noteDate(row: RsRow, history: Opening[], tastingDate: string | n
   return d && d <= today ? d : today;
 }
 
-/** This wine's note from the tasting: same wine, tasted within a day of when it was opened. */
+/** Before notes named their tasting: this wine's note from it, the same wine tasted within a day of when it was opened. */
 export function noteForLine(row: RsRow, tastings: Tasting[], history: Opening[], tastingDate: string | null): Tasting | null {
   const days = lineDates(row, history, tastingDate).map(dayNumber);
   if (!days.length) return null;
@@ -137,8 +138,11 @@ export function draftForLine(row: RsRow, drafts: Draft[], history: Opening[], ta
   return drafts.find((d) => d.note.wineId === row.wineId && (!days.length || !d.note.dateTasted || near(d.note.dateTasted, days))) ?? null;
 }
 
+/** One glass of a tasting: a reserved wine, a note written at it, or both. */
 export interface LineResult {
-  row: RsRow;
+  key: string;
+  /** The reserved wine (none for a note of a wine that wasn't reserved, like a friend's bottle). */
+  row: RsRow | null;
   /** Place in the pouring order (1 = first). */
   glass: number;
   note: Tasting | null;
@@ -146,13 +150,59 @@ export interface LineResult {
   score: number | null;
 }
 
-/** Each wine of the line-up with its note (or draft) and score, in pouring order. */
-export function lineResults(t: Reservation, data: { tastings: Tasting[]; drafts: Draft[]; history: Opening[] }): LineResult[] {
-  return t.rows.map((row, i) => {
-    const note = noteForLine(row, data.tastings, data.history, t.date);
-    const draft = note ? null : draftForLine(row, data.drafts, data.history, t.date);
-    return { row, glass: i + 1, note, draft, score: note?.score ?? draft?.note.score ?? null };
+/**
+ * Each glass of a tasting with its note (or draft) and score: its reserved wines in
+ * pouring order, each with its note, then the other notes written at it, then the
+ * drafts (blind ones in their order).
+ */
+export function lineResults(t: Occasion): LineResult[] {
+  const notes = [...t.notes];
+  const drafts = [...blindOrder(t.drafts), ...t.drafts.filter((d) => !isBlind(d)).sort((a, b) => a.draftId.localeCompare(b.draftId))];
+  const take = <T,>(xs: T[], hit: (x: T) => boolean): T | null => {
+    const i = xs.findIndex(hit);
+    return i < 0 ? null : xs.splice(i, 1)[0];
+  };
+  const out: LineResult[] = t.rows.map((row) => {
+    const note = take(notes, (n) => !!row.wineId && n.wineId === row.wineId);
+    const draft = note ? null : take(drafts, (d) => !!row.wineId && d.note.wineId === row.wineId);
+    return { key: row.rowId, row, glass: 0, note, draft, score: note?.score ?? draft?.note.score ?? null };
   });
+  for (const n of notes) out.push({ key: `n-${n.tastingId}`, row: null, glass: 0, note: n, draft: null, score: n.score });
+  for (const d of drafts) out.push({ key: `d-${d.draftId}`, row: null, glass: 0, note: null, draft: d, score: d.note.score });
+  return out.map((r, i) => ({ ...r, glass: i + 1 }));
+}
+
+/** A glass that was drunk: a wine opened for it, or one with a note or draft. */
+export const wasPoured = (r: LineResult) => (r.row?.opened ?? 0) > 0 || !!r.note || !!r.draft;
+
+/**
+ * For moving tastings to the Tastings sheet: each reserved tasting's notes and
+ * drafts as found before notes named their tasting (same wine, within a day of
+ * when it was drunk), to put on it.
+ */
+export function legacyLinks(
+  rows: RsRow[],
+  data: { tastings: Tasting[]; drafts: Draft[]; history: Opening[] },
+): { notes: { id: string; to: string }[]; drafts: { id: string; to: string }[] } {
+  const notes: { id: string; to: string }[] = [];
+  const drafts: { id: string; to: string }[] = [];
+  const taken = new Set<string>();
+  for (const t of reservations(rows)) {
+    for (const row of t.rows) {
+      const n = noteForLine(row, data.tastings.filter((x) => !x.occasionId && !taken.has(`n${x.tastingId}`)), data.history, t.date);
+      if (n?.tastingId) {
+        taken.add(`n${n.tastingId}`);
+        notes.push({ id: n.tastingId, to: t.id });
+        continue;
+      }
+      const d = draftForLine(row, data.drafts.filter((x) => !x.note.occasionId && !taken.has(`d${x.draftId}`)), data.history, t.date);
+      if (d) {
+        taken.add(`d${d.draftId}`);
+        drafts.push({ id: d.draftId, to: t.id });
+      }
+    }
+  }
+  return { notes, drafts };
 }
 
 export interface TastingSummary {
@@ -168,7 +218,7 @@ export interface TastingSummary {
 }
 
 export function summarise(results: LineResult[]): TastingSummary {
-  const opened = results.filter((r) => r.row.opened > 0);
+  const opened = results.filter(wasPoured);
   const scores = opened.map((r) => r.note?.score).filter((s): s is number => typeof s === "number");
   let right = 0;
   let guessed = 0;

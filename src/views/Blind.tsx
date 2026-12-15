@@ -23,6 +23,8 @@ function Bar({ value, of }: { value: number; of: number }) {
 export default function Blind() {
   const { data } = useWorkbook();
   const s = useMemo(() => blindStats(data.tastings), [data.tastings]);
+  const events = useMemo(() => new Map((data.events ?? []).map((e) => [e.id, e] as const)), [data.events]);
+  const at = (id: string | null) => (id ? events.get(id) : undefined);
 
   if (!s.wines) {
     return (
@@ -63,8 +65,14 @@ export default function Blind() {
       <section className="card">
         <h3>By tasting</h3>
         {s.byDinner.map((d) => (
-          <div key={d.date ?? "none"} className="bl-row">
-            <span className="muted small">{day(d.date)} · {d.wines}</span>
+          <div key={d.occasionId ?? d.date ?? "none"} className="bl-row">
+            <span className="muted small">
+              {at(d.occasionId) ? (
+                <><a href={href(`tastings/${encodeURIComponent(at(d.occasionId)!.id)}`)}>{at(d.occasionId)!.name || "Tasting"}</a> · {day(at(d.occasionId)!.date ?? d.date)} · {d.wines}</>
+              ) : (
+                <>{day(d.date)} · {d.wines}</>
+              )}
+            </span>
             <Bar value={d.hits} of={d.marked} />
             <span className="bl-num">{d.hits}/{d.marked}</span>
           </div>

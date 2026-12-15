@@ -21,12 +21,13 @@ function blindNumber(name: string | null): number | null {
 export const isBlindName = (name: string | null | undefined): boolean => /^\s*blind\s*#\s*\d{1,3}\s*$/i.test(name ?? "");
 
 /**
- * The next blind number: one more than the highest among the blind drafts still waiting for
- * their wine, so it starts again at 1 once they've all been revealed (or deleted).
+ * The next blind number at a tasting: one more than the highest among its blind
+ * drafts still waiting for their wine, or than `done` (its blind wines already
+ * revealed). Without a tasting it starts again at 1 once they've all been revealed.
  */
-export function nextBlindNumber(drafts: Draft[]): number {
+export function nextBlindNumber(drafts: Draft[], done = 0): number {
   const nums = drafts.filter(isBlind).map((d) => blindNumber(d.note.name) ?? 0);
-  return Math.max(0, ...nums) + 1;
+  return Math.max(0, done, ...nums) + 1;
 }
 
 /** Blind drafts in tasting order: by their number when all are numbered, else in the order written. */

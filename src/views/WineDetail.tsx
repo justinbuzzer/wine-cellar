@@ -21,7 +21,7 @@ import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
 import type { Purchase } from "../purchasemodel";
 import { spotHref } from "./Storage";
-import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Reserved";
+import { cutText, ReservedTags, ReserveSheet, useHeld } from "./Tastings";
 import { freeOf, heldText, type Cut, type Held, type OpenMark, type RsRow } from "../reservemodel";
 import { markOpened, restoreReserved, trimReserved, unmarkOpened } from "../reserves";
 import { notesForWine, relatedNotes, vintageLabel } from "../winenotes";

@@ -3,7 +3,7 @@
 // Tasted table. Same columns as Tasted, plus DraftID and when it was saved.
 
 import { config } from "./config";
-import { TASTING_COLUMNS, toTasting, type Cell, type Tasting } from "./data";
+import { headersOf, LINK_COLUMNS, TASTING_COLUMNS, toTasting, type Cell, type Tasting } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
 import { appendLog, appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { ensureColumns, fillsAny, locateById, setCells } from "./tableops";
@@ -11,7 +11,12 @@ import { BLIND_COLUMNS } from "./blindmodel";
 
 const NOTE_COLUMNS = TASTING_COLUMNS.filter((c) => c !== "TastingID" && c !== "Age Tasted");
 
-export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS] as const;
+export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS, ...LINK_COLUMNS] as const;
+
+/** Blind and tasting-link columns these cells fill (added to the Drafts table the first time). */
+function extras(cells: Record<string, Cell>): string[] {
+  return [...(fillsAny(cells, BLIND_COLUMNS) ? BLIND_COLUMNS : []), ...(fillsAny(cells, LINK_COLUMNS) ? LINK_COLUMNS : [])];
+}
 
 const SPEC: LogSpec = {
   table: config.tables.drafts,
@@ -65,6 +70,7 @@ function draftCells(fields: Record<string, Cell>): Record<string, Cell> {
   const out: Record<string, Cell> = { Saved: nowSerial() };
   for (const c of NOTE_COLUMNS) out[c] = fields[c] ?? "";
   for (const c of BLIND_COLUMNS) out[c] = fields[c] ?? "";
+  for (const c of LINK_COLUMNS) out[c] = fields[c] ?? "";
   return out;
 }
 
@@ -75,8 +81,9 @@ export function addDrafts(itemId: string, list: Record<string, Cell>[]): Promise
   return withSession(itemId, async (wb) => {
     if (!list.length) return [];
     const cells = list.map(draftCells);
-    const snap = cells.some((c) => fillsAny(c, BLIND_COLUMNS)) ? await readLog(wb, SPEC.table) : null;
-    if (snap) await ensureColumns(wb, SPEC.table, snap, BLIND_COLUMNS);
+    const need = [...new Set(cells.flatMap(extras))];
+    const snap = need.length ? await readLog(wb, SPEC.table) : null;
+    if (snap) await ensureColumns(wb, SPEC.table, snap, need);
     return (await appendLogs(wb, SPEC, cells)).map(toDraft);
   });
 }
@@ -84,9 +91,10 @@ export function addDrafts(itemId: string, list: Record<string, Cell>[]): Promise
 export function addDraft(itemId: string, fields: Record<string, Cell>): Promise<Draft> {
   return withSession(itemId, async (wb) => {
     const cells = draftCells(fields);
-    // A blind draft's flag and guesses need their columns (added the first time).
-    const snap = fillsAny(cells, BLIND_COLUMNS) ? await readLog(wb, SPEC.table) : null;
-    if (snap) await ensureColumns(wb, SPEC.table, snap, BLIND_COLUMNS);
+    // A blind draft's flag and guesses, and the tasting link, need their columns (added the first time).
+    const need = extras(cells);
+    const snap = need.length ? await readLog(wb, SPEC.table) : null;
+    if (snap) await ensureColumns(wb, SPEC.table, snap, need);
     return toDraft(await appendLog(wb, SPEC, cells));
   });
 }
@@ -100,7 +108,8 @@ export function updateDraftIn(wb: Workbook, draftId: string, fields: Record<stri
   return (async () => {
     let snap = await readLog(wb, SPEC.table);
     if (!snap) throw new Error(`Draft ${draftId} is no longer in the spreadsheet. Reload and try again.`);
-    if (fillsAny(draftCells(fields), BLIND_COLUMNS)) snap = await ensureColumns(wb, SPEC.table, snap, BLIND_COLUMNS);
+    const need = extras(draftCells(fields));
+    if (need.length) snap = await ensureColumns(wb, SPEC.table, snap, need);
     const at = locateById(snap, SPEC.idHeader, draftId, "Draft");
     // Only columns the sheet has (someone may have removed one in Excel).
     const cells = Object.fromEntries(Object.entries(draftCells(fields)).filter(([h]) => at.headers.includes(h)));
@@ -109,6 +118,29 @@ export function updateDraftIn(wb: Workbook, draftId: string, fields: Record<stri
     at.headers.forEach((h, i) => (rec[h] = at.row[i] === "" ? null : at.row[i]));
     return toDraft(rec);
   })();
+}
+
+/**
+ * Within a session: puts drafts on a tasting (`occasionId`), or takes them off it
+ * (""). Drafts no longer in the spreadsheet are skipped. Returns the drafts changed.
+ */
+export async function linkDraftsIn(wb: Workbook, draftIds: string[], occasionId: string): Promise<Draft[]> {
+  if (!draftIds.length) return [];
+  let snap = await readLog(wb, SPEC.table);
+  if (!snap) return [];
+  if (occasionId) snap = await ensureColumns(wb, SPEC.table, snap, LINK_COLUMNS);
+  else if (!headersOf(snap.values[0]).includes(LINK_COLUMNS[0])) return [];
+  const idCol = headersOf(snap.values[0]).indexOf(SPEC.idHeader);
+  const out: Draft[] = [];
+  for (const id of draftIds) {
+    if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
+    const at = locateById(snap, SPEC.idHeader, id, "Draft");
+    await setCells(wb, at, { [LINK_COLUMNS[0]]: occasionId });
+    const rec: Record<string, Cell> = {};
+    at.headers.forEach((h, i) => (rec[h] = at.row[i] === "" ? null : at.row[i]));
+    out.push(toDraft(rec));
+  }
+  return out;
 }
 
 export function deleteDraft(itemId: string, draftId: string): Promise<void> {
