@@ -152,7 +152,11 @@ export function LogoProvider({ children }: { children: ReactNode }) {
 
   // ---- The shared library: logos others have added, for producers you have none for ----
   const { data } = useWorkbook();
-  const wanted = useMemo(() => new Set(data.wines.map((w) => producerKey(w.producer)).filter(Boolean)), [data.wines]);
+  // Your producers: in the cellar or in your notes.
+  const wanted = useMemo(
+    () => new Set([...data.wines, ...data.tastings].map((w) => producerKey(w.producer)).filter(Boolean)),
+    [data.wines, data.tastings],
+  );
   const sharedPrefix = `${import.meta.env.MODE}:shared`;
   const [shared, setShared] = useState<Map<string, LogoFile>>(() => new Map());
   const [library, setLibrary] = useState<Map<string, SharedEntry> | null>(null);
@@ -344,7 +348,7 @@ export function ProducerLogo({ producer, size = "card", type }: { producer: stri
 
 // ---- Adding / changing a logo -----------------------------------------------
 
-export function LogoDialog({ producer, wineCount, onClose }: { producer: string; wineCount: number; onClose: () => void }) {
+export function LogoDialog({ producer, onClose }: { producer: string; onClose: () => void }) {
   const logos = useLogos();
   const toast = useToast();
   const current = logos.get(producer);
@@ -430,7 +434,7 @@ export function LogoDialog({ producer, wineCount, onClose }: { producer: string;
         </div>
       )}
       <p className="muted small">
-        Used for all {wineCount} wine{wineCount === 1 ? "" : "s"} from {producer}. Saved in your OneDrive under{" "}
+        Used for every wine from {producer}, in your cellar and your notes. Saved in your OneDrive under{" "}
         <strong>{folder}</strong>{sharedLibraryOn() ? ", and shared so friends using the app see it too" : ""}. A screenshot from the winery's website or a photo of the label's crest works well.
       </p>
       <input

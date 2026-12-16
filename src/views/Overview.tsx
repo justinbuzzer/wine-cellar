@@ -54,6 +54,7 @@ function ToDo() {
   const { data } = useWorkbook();
   const st = useStocktake();
   const logos = useLogos();
+  // The to-do counts producers in the cellar only (Producer logos lists ones only tasted too).
   const groups = useMemo(() => producerGroups(data.wines), [data.wines]);
   const [last, setLast] = useState(lastStocktake);
   useEffect(() => {

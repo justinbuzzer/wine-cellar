@@ -2,7 +2,7 @@
 // A logo belongs to a producer by name: "Torbreck.png" is used for every wine
 // whose producer is "Torbreck" (ignoring capitals, accents and punctuation).
 
-import { norm, type Wine } from "./data";
+import { norm, type Tasting, type Wine } from "./data";
 
 export function producerKey(producer: string | null | undefined): string {
   return norm(producer);
@@ -28,32 +28,47 @@ export function logoFileName(producer: string, ext: string): string {
 
 export interface Producer {
   key: string;
-  /** The spelling used on most rows. */
+  /** The spelling used on most rows (the cellar's, if it has any). */
   name: string;
   wines: Wine[];
   bottles: number;
+  /** Tasting notes for this producer. */
+  notes: number;
 }
 
-/** Every producer in the cellar, most wines first. */
-export function producerGroups(wines: Wine[]): Producer[] {
-  const map = new Map<string, { wines: Wine[]; spellings: Map<string, number> }>();
-  for (const w of wines) {
-    const key = producerKey(w.producer);
-    if (!key) continue;
+/**
+ * Every producer in the cellar and in your tasting notes: the cellar's first, most wines
+ * first, then ones only tasted, most notes first.
+ */
+export function producerGroups(wines: Wine[], notes: Pick<Tasting, "producer">[] = []): Producer[] {
+  type G = { wines: Wine[]; notes: number; spellings: Map<string, number>; noteSpellings: Map<string, number> };
+  const map = new Map<string, G>();
+  const add = (producer: string | null | undefined, to: (g: G) => Map<string, number>): G | null => {
+    const key = producerKey(producer);
+    if (!key) return null;
     let g = map.get(key);
-    if (!g) map.set(key, (g = { wines: [], spellings: new Map() }));
-    g.wines.push(w);
-    const p = String(w.producer).trim();
-    g.spellings.set(p, (g.spellings.get(p) ?? 0) + 1);
+    if (!g) map.set(key, (g = { wines: [], notes: 0, spellings: new Map(), noteSpellings: new Map() }));
+    const p = String(producer).trim();
+    const s = to(g);
+    s.set(p, (s.get(p) ?? 0) + 1);
+    return g;
+  };
+  for (const w of wines) add(w.producer, (g) => g.spellings)?.wines.push(w);
+  for (const t of notes) {
+    const g = add(t.producer, (g) => g.noteSpellings);
+    if (g) g.notes++;
   }
+  const commonest = (s: Map<string, number>) => [...s.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
   return [...map.entries()]
     .map(([key, g]) => ({
       key,
-      name: [...g.spellings.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0],
+      // The cellar's spelling wins.
+      name: commonest(g.spellings.size ? g.spellings : g.noteSpellings),
       wines: g.wines,
       bottles: g.wines.reduce((s, w) => s + w.qty, 0),
+      notes: g.notes,
     }))
-    .sort((a, b) => b.wines.length - a.wines.length || a.name.localeCompare(b.name));
+    .sort((a, b) => b.wines.length - a.wines.length || b.notes - a.notes || a.name.localeCompare(b.name));
 }
 
 /**

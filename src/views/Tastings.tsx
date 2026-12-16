@@ -9,7 +9,7 @@ import { Icon } from "../icons";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { shortName, type Cell, type Wine } from "../data";
 import { LOCATIONS, placeName } from "../locations";
-import { useLogos } from "../logos";
+import { LogoDialog, useLogos } from "../logos";
 import { bottleShape } from "../space";
 import {
   localToday, newTastingId, occasionsOf, reservedByWine, tastingDay, tastingTitle, trimChanges, withHeaders,
@@ -646,12 +646,17 @@ function Shelf({ bottles }: { bottles: Bottle3D[] }) {
   const sig = JSON.stringify(bottles);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const same = useMemo(() => bottles, [sig]);
+  // A bottle with no logo: add one from here (the bottle reprints with it).
+  const [logoFor, setLogoFor] = useState<string | null>(null);
   return (
-    <Quiet>
-      <Suspense fallback={<div className="b3d" aria-hidden />}>
-        <Bottles3DView bottles={same} />
-      </Suspense>
-    </Quiet>
+    <>
+      <Quiet>
+        <Suspense fallback={<div className="b3d" aria-hidden />}>
+          <Bottles3DView bottles={same} onAddLogo={setLogoFor} />
+        </Suspense>
+      </Quiet>
+      {logoFor && <LogoDialog producer={logoFor} onClose={() => setLogoFor(null)} />}
+    </>
   );
 }
 

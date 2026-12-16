@@ -674,7 +674,8 @@ class Stage {
 
 // ---- the component ----------------------------------------------------------------------
 
-export default function Bottles3D({ bottles }: { bottles: Bottle3D[] }) {
+/** `onAddLogo`: offered up close on a bottle with no logo (not a blind one), with its producer. */
+export default function Bottles3D({ bottles, onAddLogo }: { bottles: Bottle3D[]; onAddLogo?: (producer: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const [failed, setFailed] = useState(false);
@@ -771,11 +772,18 @@ export default function Bottles3D({ bottles }: { bottles: Bottle3D[] }) {
       aria-label={`The line-up as bottles: ${bottles.map((b) => (b.mystery ? b.mystery : b.title)).join(", ")}`}
     >
       {f && (
-        <a className="b3d-cap" href={href(f.to)}>
-          <span className="b3d-cap-n">{f.glass}</span>
-          <span className="b3d-cap-text">{f.mystery ?? f.title}</span>
-          {f.score !== null && <ScoreBadge score={f.score} size="sm" />}
-        </a>
+        <div className="b3d-cap">
+          <a className="b3d-cap-link" href={href(f.to)}>
+            <span className="b3d-cap-n">{f.glass}</span>
+            <span className="b3d-cap-text">{f.mystery ?? f.title}</span>
+            {f.score !== null && <ScoreBadge score={f.score} size="sm" />}
+          </a>
+          {onAddLogo && !f.logo && !f.mystery && f.producer.trim() && (
+            <button type="button" className="b3d-add" onClick={() => onAddLogo(f.producer)}>
+              Add logo
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -13,7 +13,7 @@ const ALL = "All producers";
 export default function Producers() {
   const { data } = useWorkbook();
   const logos = useLogos();
-  const groups = useMemo(() => producerGroups(data.wines), [data.wines]);
+  const groups = useMemo(() => producerGroups(data.wines, data.tastings), [data.wines, data.tastings]);
   const similar = useMemo(() => similarProducers(groups), [groups]);
   const [show, setShow] = useState(MISSING);
   const [q, setQ] = useState("");
@@ -72,7 +72,9 @@ export default function Producers() {
                   <span className="producer-text">
                     <strong>{g.name}</strong>
                     <span className="muted small">
-                      {g.wines.length} wine{g.wines.length === 1 ? "" : "s"} · {bottles(g.bottles)}
+                      {g.wines.length
+                        ? `${g.wines.length} wine${g.wines.length === 1 ? "" : "s"} · ${bottles(g.bottles)}`
+                        : `Tasted · ${g.notes} note${g.notes === 1 ? "" : "s"}`}
                     </span>
                   </span>
                   <span className="producer-action">{logos.get(g.name) ? "Change" : "Add logo"}</span>
@@ -93,8 +95,8 @@ export default function Producers() {
           <ul className="issue-list">
             {similar.map(([a, b]) => (
               <li key={`${a.key}-${b.key}`}>
-                <strong>{a.name}</strong> <span className="muted">({a.wines.length})</span> ·{" "}
-                <strong>{b.name}</strong> <span className="muted">({b.wines.length})</span>
+                <strong>{a.name}</strong> <span className="muted">({uses(a)})</span> ·{" "}
+                <strong>{b.name}</strong> <span className="muted">({uses(b)})</span>
               </li>
             ))}
           </ul>
@@ -103,11 +105,15 @@ export default function Producers() {
 
       {unused.length > 0 && <UnusedLogos files={unused} groups={groups} />}
 
-      {editing && <LogoDialog producer={editing.name} wineCount={editing.wines.length} onClose={() => setEditing(null)} />}
+      {editing && <LogoDialog producer={editing.name} onClose={() => setEditing(null)} />}
       {reviewing && <ClearReview items={reviewing} onClose={() => setReviewing(null)} />}
     </>
   );
 }
+
+/** "3 wines", or "2 notes" for a producer only tasted. */
+const uses = (g: Producer) =>
+  g.wines.length ? `${g.wines.length} wine${g.wines.length === 1 ? "" : "s"}` : `${g.notes} note${g.notes === 1 ? "" : "s"}`;
 
 /** Pictures in the folder that no producer uses, e.g. after renaming a producer in Excel. */
 function UnusedLogos({ files, groups }: { files: LogoFile[]; groups: Producer[] }) {

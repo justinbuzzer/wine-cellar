@@ -13,7 +13,6 @@ import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, FoldCard, metaLine, Modal, ScoreBadge, Stepper, TypeDot, typeColour, typeName, useToast } from "../ui";
 import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
-import { producerKey } from "../producers";
 import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../salesmodel";
 import { boxColour, colourLabel, isSetUp, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
 import BoxMap from "./BoxMap";
@@ -310,11 +309,7 @@ export default function WineDetail({ id }: { id: string }) {
       </section>
 
       {logoOpen && wine.producer && (
-        <LogoDialog
-          producer={wine.producer}
-          wineCount={data.wines.filter((w) => producerKey(w.producer) === producerKey(wine.producer)).length}
-          onClose={() => setLogoOpen(false)}
-        />
+        <LogoDialog producer={wine.producer} onClose={() => setLogoOpen(false)} />
       )}
 
       {justOpened && (
