@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { clearBackground, readPixels } from "../logoclear";
 import { href } from "../router";
 import type { Shape } from "../space";
 import { ScoreBadge } from "../ui";
@@ -110,31 +111,20 @@ function logoArt(src: string): Promise<HTMLCanvasElement | null> {
   if (!p) {
     p = (async () => {
       try {
-        const img = await createImageBitmap(await (await fetch(src)).blob());
-        const s = Math.min(1, 400 / Math.max(img.width, img.height));
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(img.width * s));
-        c.height = Math.max(1, Math.round(img.height * s));
-        const x = c.getContext("2d")!;
-        x.drawImage(img, 0, 0, c.width, c.height);
-        img.close();
-        const d = x.getImageData(0, 0, c.width, c.height);
-        const px = d.data;
-        const bg = [px[0], px[1], px[2]];
-        // On a light background anything pale and grey is background; on a dark one, whatever matches the corner.
-        const light = (bg[0] + bg[1] + bg[2]) / 3 > 180;
+        const { px: raw, w, h } = await readPixels(await (await fetch(src)).blob(), 400);
+        // A plain background comes off (one already see-through stays as it is).
+        const r = clearBackground(raw, w, h, { allowDark: true });
+        const px = r.result === "cleared" ? r.px : raw;
+        // Deeper ink, so pale logos hold up on the paper.
         for (let i = 0; i < px.length; i += 4) {
-          const r = px[i], g = px[i + 1], b = px[i + 2];
-          const lum = (r + g + b) / 3, sat = Math.max(r, g, b) - Math.min(r, g, b);
-          const k = Math.max(Math.abs(r - bg[0]), Math.abs(g - bg[1]), Math.abs(b - bg[2]));
-          const a = light ? (205 - lum) * 4 + sat * 3 : (k - 14) * 6;
-          px[i + 3] = Math.round(Math.max(0, Math.min(255, a)) * (px[i + 3] / 255));
-          // Deeper ink, so pale logos hold up on the paper.
           px[i] *= 0.62;
           px[i + 1] *= 0.62;
           px[i + 2] *= 0.62;
         }
-        x.putImageData(d, 0, 0);
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px), w, h), 0, 0);
         return c;
       } catch {
         return null;

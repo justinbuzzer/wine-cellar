@@ -5,6 +5,7 @@ import { producerGroups, similarProducers, type Producer } from "../producers";
 import { href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { ChipGroup, bottles, useToast } from "../ui";
+import { ClearReview, useClearable, type Clearable } from "./LogoClear";
 
 const MISSING = "Missing logo";
 const ALL = "All producers";
@@ -17,6 +18,9 @@ export default function Producers() {
   const [show, setShow] = useState(MISSING);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Producer | null>(null);
+  const [reviewing, setReviewing] = useState<Clearable[] | null>(null);
+  const names = useMemo(() => new Map(groups.map((g) => [g.key, g.name])), [groups]);
+  const clearable = useClearable(names, !!reviewing);
 
   const withLogo = groups.filter((g) => logos.get(g.name)).length;
   const query = q.trim().toLowerCase();
@@ -40,6 +44,11 @@ export default function Producers() {
         {logos.status === "loading" && <p className="muted small">Checking OneDrive for logos…</p>}
         {logos.status === "failed" && (
           <p className="warn small">Couldn't read the logo folder in OneDrive. Logos you add will still be saved there.</p>
+        )}
+        {clearable.length > 0 && (
+          <button type="button" className="small lc-open" onClick={() => setReviewing(clearable)}>
+            Clear backgrounds ({clearable.length})
+          </button>
         )}
         <div className="producer-filters">
           <ChipGroup options={[MISSING, ALL]} value={show} onChange={(v) => setShow(v || ALL)} label="Show" />
@@ -95,6 +104,7 @@ export default function Producers() {
       {unused.length > 0 && <UnusedLogos files={unused} groups={groups} />}
 
       {editing && <LogoDialog producer={editing.name} wineCount={editing.wines.length} onClose={() => setEditing(null)} />}
+      {reviewing && <ClearReview items={reviewing} onClose={() => setReviewing(null)} />}
     </>
   );
 }
