@@ -11,6 +11,7 @@ import { activeLocations, isActive, placeName, type Location } from "../location
 import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Features } from "../prefs";
 import { bottles, Fold, FoldsStartOpen, InstallRow, useFold } from "../ui";
 import ReaderOff from "./ReaderOff";
+import { BUILD } from "../update";
 import {
   columnLetters, drawnRows, hasGrid, HOME_OVERFLOW, looseSpot, looseSpots, MAX_COLS, MAX_LOOSE, MAX_RACKS, MAX_ROWS, rackSpot, strays, topSpot,
   type Layout, spotName, spotTotals, BOX_COLOURS, boxColour, colourLabel, withLooseAdded, withLooseRemoved, type BoxColour,
@@ -602,6 +603,10 @@ function AccountCard() {
       <div className="set-row">
         <span>Last read from OneDrive</span>
         <span className="muted small">{syncing ? "Reading now…" : syncedAt ? when(syncedAt) : "Showing this device's saved copy"}</span>
+      </div>
+      <div className="set-row">
+        <span>App version</span>
+        <span className="muted small">{BUILD}</span>
       </div>
       <InstallRow />
       <ReaderOff plain />

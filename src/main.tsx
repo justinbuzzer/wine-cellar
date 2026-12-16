@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { initAuth } from "./auth";
+import { watchForUpdates } from "./update";
 import "./styles.css";
 
 const root = createRoot(document.getElementById("root")!);
@@ -14,6 +15,7 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
       /* the app still works online without it */
     });
   });
+  watchForUpdates();
 }
 
 initAuth()

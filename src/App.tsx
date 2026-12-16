@@ -5,6 +5,7 @@ import { config } from "./config";
 import { href, useRoute } from "./router";
 import { useWorkbook, WorkbookGate } from "./store";
 import { BackToTop, ToastProvider, useToast } from "./ui";
+import { onUpdateReady, updateReady } from "./update";
 import Cellar from "./views/Cellar";
 import { probeReader, useReaderBlockedId } from "./label";
 import WineDetail from "./views/WineDetail";
@@ -88,12 +89,24 @@ export default function App({ account }: { account: AccountInfo | null }) {
             </Suspense>
             <ReserveGuard />
             <TastingsMove />
+            <UpdateNotice />
             <WelcomeCards />
           </LogoProvider>
         </WorkbookGate>
       </Shell>
     </ToastProvider>
   );
+}
+
+/** When a new version of the app has arrived while it's open: a Reload to open it. */
+function UpdateNotice() {
+  const toast = useToast();
+  useEffect(() => {
+    const say = () => toast({ text: "A new version of the app is ready.", action: { label: "Reload", run: () => location.reload() } });
+    if (updateReady()) say();
+    return onUpdateReady(say);
+  }, [toast]);
+  return null;
 }
 
 const TABS = [
