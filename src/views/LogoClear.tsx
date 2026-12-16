@@ -45,6 +45,7 @@ export function useClearable(names: Map<string, string>, paused: boolean): Clear
     const kept = keptTags();
     void (async () => {
       const out: Clearable[] = [];
+      setFound([]);
       for (const f of own) {
         if (cancelled) return;
         if (kept.has(tag(f))) continue;
@@ -52,13 +53,16 @@ export function useClearable(names: Map<string, string>, paused: boolean): Clear
           const blob = await fetch(f.src).then((r) => r.blob());
           const { px, w, h } = await readPixels(blob);
           const r = clearBackground(px, w, h);
-          if (r.result === "cleared") out.push({ file: f, producer: names.get(f.key) ?? f.key, png: await toPng(r.px, w, h) });
+          if (r.result === "cleared") {
+            out.push({ file: f, producer: names.get(f.key) ?? f.key, png: await toPng(r.px, w, h) });
+            // The button shows (and counts up) as they're found.
+            if (!cancelled) setFound([...out]);
+          }
         } catch {
           // Couldn't read it: leave it.
         }
         await new Promise((r) => setTimeout(r, 0));
       }
-      if (!cancelled) setFound(out);
     })();
     return () => {
       cancelled = true;

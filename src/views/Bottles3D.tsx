@@ -112,7 +112,7 @@ function logoArt(src: string): Promise<HTMLCanvasElement | null> {
     p = (async () => {
       try {
         const { px: raw, w, h } = await readPixels(await (await fetch(src)).blob(), 400);
-        // A plain background comes off (one already see-through stays as it is).
+        // A plain background comes off; anything else prints as it is.
         const r = clearBackground(raw, w, h, { allowDark: true });
         const px = r.result === "cleared" ? r.px : raw;
         // Deeper ink, so pale logos hold up on the paper.

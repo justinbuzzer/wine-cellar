@@ -8,9 +8,7 @@
 
 export type ClearResult =
   | { result: "cleared"; px: Uint8ClampedArray; bg: [number, number, number] }
-  /** The edges are see-through already. */
-  | { result: "already" }
-  /** No one colour around the edge (a photo, a pattern). */
+  /** No one colour around the outside (a photo, a pattern, or artwork already cut out). */
   | { result: "busy" }
   /** The background is dark or strong: the artwork would vanish on the light tiles. */
   | { result: "dark" }
@@ -35,16 +33,21 @@ export function clearBackground(src: Uint8ClampedArray, w: number, h: number, op
   const n = w * h;
   if (n === 0) return { result: "none" };
 
-  // The edge: every pixel round the outside.
+  // The picture's outside: solid pixels on its edge or next to a see-through one. (Logos
+  // saved from the crop screen often sit in see-through margins, background and all.)
+  const alpha = (p: number) => src[p * 4 + 3];
   const edge: number[] = [];
-  for (let x = 0; x < w; x++) edge.push(x, (h - 1) * w + x);
-  for (let y = 1; y < h - 1; y++) edge.push(y * w, y * w + w - 1);
-  const seeThrough = edge.filter((p) => src[p * 4 + 3] < 128).length;
-  if (seeThrough / edge.length > 0.5) return { result: "already" };
+  let opaque = 0;
+  for (let p = 0; p < n; p++) {
+    if (alpha(p) < 128) continue;
+    opaque++;
+    const x = p % w, y = (p - x) / w;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || alpha(p - 1) < 128 || alpha(p + 1) < 128 || alpha(p - w) < 128 || alpha(p + w) < 128) edge.push(p);
+  }
+  if (!edge.length || opaque === 0) return { result: opaque ? "busy" : "none" };
 
-  const solid = edge.filter((p) => src[p * 4 + 3] >= 128);
-  const bg = [0, 1, 2].map((c) => median(solid.map((p) => src[p * 4 + c]))) as [number, number, number];
-  const plain = solid.filter((p) => dist(src, p * 4, bg) < LO * 1.6).length / edge.length;
+  const bg = [0, 1, 2].map((c) => median(edge.map((p) => src[p * 4 + c]))) as [number, number, number];
+  const plain = edge.filter((p) => dist(src, p * 4, bg) < LO * 1.6).length / edge.length;
   if (plain < PLAIN) return { result: "busy" };
   const lum = 0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2];
   const grey = Math.max(...bg) - Math.min(...bg);
@@ -82,6 +85,10 @@ export function clearBackground(src: Uint8ClampedArray, w: number, h: number, op
   for (let p = 0; p < n; p++) {
     if (!out[p]) continue;
     const i = p * 4;
+    if (src[i + 3] < 128) {
+      px[i + 3] = 0; // see-through already
+      continue;
+    }
     const a = Math.max(0, Math.min(1, (d[p] - LO) / (HI - LO))) * (src[i + 3] / 255);
     if (a <= 0) {
       px[i + 3] = 0;
@@ -93,7 +100,8 @@ export function clearBackground(src: Uint8ClampedArray, w: number, h: number, op
     px[i + 3] = Math.round(a * 255);
     if (a < 0.5) gone++;
   }
-  const share = gone / n;
+  // Of what was solid: how much comes off.
+  const share = gone / opaque;
   if (share < 0.03 || share > 0.985) return { result: "none" };
   return { result: "cleared", px, bg };
 }
