@@ -30,6 +30,8 @@ export interface Bottle3D {
   mystery: string | null;
   /** The producer's logo (object URL), if there is one. */
   logo: string | null;
+  /** The cuvée ("Les Damodes", the wine's name without the producer), low on the bottle. */
+  cuvee: string;
   /** "Adrien Lattard Bourgogne Côte d'Or 2022", for the caption. */
   title: string;
   /** Where the caption goes (a route, as for href()). */
@@ -56,6 +58,18 @@ interface Profile {
   shoulder: number;
 }
 
+/**
+ * A sloping shoulder, as on Burgundy and Champagne bottles: from the body (radius `rb`
+ * at height `y0`) down to the neck (`rn` at `y1`), meeting both without a corner.
+ */
+function slope(rb: number, y0: number, rn: number, y1: number): [number, number][] {
+  return Array.from({ length: 14 }, (_, i): [number, number] => {
+    const t = (i + 1) / 14;
+    const s = t * t * (3 - 2 * t);
+    return [rb + (rn - rb) * s, y0 + (y1 - y0) * t];
+  });
+}
+
 const PROFILES: Record<Shape, Profile> = {
   bordeaux: {
     pts: [[0, 0], [0.33, 0], [0.37, 0.04], [0.37, 1.95], [0.35, 2.1], [0.27, 2.22], [0.17, 2.32], [0.145, 2.42], [0.14, 2.88], [0.165, 2.9], [0.165, 2.98], [0.12, 3], [0, 3]],
@@ -63,17 +77,22 @@ const PROFILES: Record<Shape, Profile> = {
     cap: 2.55,
     shoulder: 2.2,
   },
+  // Straight to under half way, then one long slope into the neck.
   burgundy: {
-    pts: [[0, 0], [0.36, 0], [0.4, 0.04], [0.4, 1.5], [0.39, 1.72], [0.34, 1.95], [0.25, 2.15], [0.17, 2.32], [0.145, 2.45], [0.14, 2.88], [0.165, 2.9], [0.165, 2.98], [0.12, 3], [0, 3]],
-    lab: [0.4, 0.85, 0.9],
+    pts: [[0, 0], [0.37, 0], [0.405, 0.04], [0.405, 1.2], ...slope(0.405, 1.2, 0.143, 2.3), [0.147, 2.86], [0.168, 2.88], [0.168, 2.98], [0.12, 3], [0, 3]],
+    lab: [0.405, 0.76, 0.86],
     cap: 2.55,
-    shoulder: 2.1,
+    shoulder: 1.95,
   },
+  // Wider and heavier, a long thick neck with a ring at the top, the cork's mushroom under the foil.
   champagne: {
-    pts: [[0, 0], [0.38, 0], [0.42, 0.05], [0.42, 1.5], [0.4, 1.72], [0.33, 1.98], [0.24, 2.22], [0.18, 2.42], [0.16, 2.58], [0.155, 2.95], [0.185, 2.98], [0.185, 3.06], [0.13, 3.08], [0, 3.08]],
-    lab: [0.42, 0.85, 0.9],
-    cap: 2.3,
-    shoulder: 2.15,
+    pts: [
+      [0, 0], [0.41, 0], [0.445, 0.05], [0.445, 1.3], ...slope(0.445, 1.3, 0.158, 2.24),
+      [0.16, 2.82], [0.192, 2.84], [0.192, 2.92], [0.165, 2.94], [0.172, 3.0], [0.168, 3.07], [0.14, 3.12], [0.08, 3.145], [0, 3.15],
+    ],
+    lab: [0.445, 0.76, 0.86],
+    cap: 2.1,
+    shoulder: 2.0,
   },
   flute: {
     pts: [[0, 0], [0.27, 0], [0.3, 0.04], [0.3, 1.55], [0.28, 1.85], [0.22, 2.2], [0.16, 2.5], [0.135, 2.72], [0.13, 3.2], [0.15, 3.22], [0.15, 3.3], [0.11, 3.32], [0, 3.32]],
@@ -138,6 +157,10 @@ function logoArt(src: string): Promise<HTMLCanvasElement | null> {
 // ---- labels -----------------------------------------------------------------------------
 
 const LABEL_PX = 768;
+/** The cuvée card in front of each bottle: width and height. */
+const CARD: [number, number] = [1.1, 0.3];
+/** The card's centre height: below the table top, so it hangs under the bottle. */
+const CARD_Y = -0.2;
 
 function fitFont(x: CanvasRenderingContext2D, text: string, max: number, size: number, font: (s: number) => string) {
   let s = size;
@@ -219,6 +242,46 @@ function stripTexture(b: Bottle3D): THREE.CanvasTexture {
   return canvasTexture(c);
 }
 
+/** The card floating under the bottle's foot: the cuvée, on up to two lines. */
+function cuveeCard(text: string): THREE.Sprite {
+  const W = 1024, H = Math.round((1024 * CARD[1]) / CARD[0]);
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const x = c.getContext("2d")!;
+  x.beginPath();
+  x.roundRect(6, 6, W - 12, H - 12, 30);
+  x.fillStyle = PAPER;
+  x.fill();
+  x.lineWidth = 5;
+  x.strokeStyle = RULE;
+  x.stroke();
+  // One line if it fits large enough, else two.
+  const cy = H / 2;
+  x.fillStyle = INK;
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  const font = (s: number) => `italic ${s}px Georgia, serif`;
+  const max = W - 88, mid = W / 2;
+  x.font = font(108);
+  let lines = [text];
+  if (x.measureText(text).width > max) {
+    x.font = font(90);
+    lines = wrapWords(x, text, max);
+    if (lines.length > 2) lines = [lines[0], lines.slice(1).join(" ")];
+  }
+  const size = lines.length === 1 ? 108 : 90;
+  lines.forEach((l, i) => {
+    fitFont(x, l, max, size, font);
+    x.fillText(l, mid, cy + 4 + (i - (lines.length - 1) / 2) * size * 1.1);
+  });
+  // Its own colours, not the scene's lighting: crisp ink on paper.
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTexture(c), depthTest: false, depthWrite: false, toneMapped: false }));
+  s.scale.set(CARD[0], CARD[1], 1);
+  s.renderOrder = 10;
+  return s;
+}
+
 function canvasTexture(c: HTMLCanvasElement): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -281,12 +344,21 @@ interface Built {
   dispose: () => void;
 }
 
-const signature = (b: Bottle3D) => JSON.stringify([b.producer, b.vintage, b.type, b.shape, b.score, b.top, b.mystery, b.logo]);
+const signature = (b: Bottle3D) => JSON.stringify([b.producer, b.vintage, b.type, b.shape, b.score, b.top, b.mystery, b.logo, b.cuvee]);
 
+/** Under the bottle: the cuvée card, or (a blind bottle) the pouring number on its own. */
+const hasCard = (b: Bottle3D) => !!b.cuvee && !b.mystery;
 function pourBadge(b: Bottle3D): THREE.Sprite {
+  const z = PROFILES[b.shape].pts[2][0];
+  if (hasCard(b)) {
+    // Just under the bottle's foot as you look at it, drawn over the table.
+    const s = cuveeCard(b.cuvee);
+    s.position.set(0, CARD_Y, z + 0.35);
+    return s;
+  }
   const s = badge(String(b.glass), false, 62);
   s.scale.set(0.24, 0.24, 1);
-  s.position.set(0, 0.14, PROFILES[b.shape].pts[2][0] + 0.22);
+  s.position.set(0, 0.14, z + 0.22);
   return s;
 }
 const dropSprite = (s: THREE.Sprite) => {
@@ -441,6 +513,7 @@ class Stage {
       g.add(strip);
       own.push(stripTex, stripMat, stripGeo);
     }
+
     if (b.logo && !b.mystery) {
       void logoArt(b.logo).then((art) => {
         if (!art || this.disposed || !own.includes(labTex)) return;
@@ -549,11 +622,13 @@ class Stage {
     const f = this.focus ? this.bottles.get(this.focus) : undefined;
     if (f) {
       const p = PROFILES[f.b.shape];
-      const near = Math.max(1.25 / (2 * TAN * this.camera.aspect), 1.1 / TAN);
       const x = f.group.userData.x as number;
-      // Label and vintage strip in the middle of what the caption leaves clear (its lower sixth).
-      const [, y, h] = p.lab;
-      const mid = (y + h / 2 + (y - h / 2 - 0.21)) / 2 - 0.09 * 2 * near * TAN;
+      // Label, vintage strip and the cuvée card, with a little room, in the top four-fifths (the caption covers the rest).
+      const [r, y, h] = p.lab;
+      const top = y + h / 2;
+      const bottom = hasCard(f.b) ? CARD_Y - CARD[1] / 2 : y - h / 2 - 0.21;
+      const near = Math.max(1.25 / (2 * TAN * this.camera.aspect), (top - bottom + 0.55) / (0.8 * 2 * TAN) + r);
+      const mid = (top + bottom) / 2 - 0.1 * 2 * (near - r) * TAN;
       return [new THREE.Vector3(x, mid + 0.15, near), new THREE.Vector3(x, mid, 0)];
     }
     return [new THREE.Vector3(this.pan, 1.6 + this.far * 0.1, this.far), new THREE.Vector3(this.pan, 1.45, 0)];

@@ -414,6 +414,7 @@ function Editor({ id }: { id: string | null }) {
         top: isTop(score),
         mystery: null,
         logo: logoOf(producer),
+        cuvee: w ? shortName(w) : row ? shortName(row) : "",
         title: w ? wineTitle(w) : row ? wineTitle(row) : it.l.wineId,
         to: res?.note ? `note/${res.note.tastingId}` : res?.draft ? `note/draft/${res.draft.draftId}` : `wine/${it.l.wineId}`,
       };
@@ -433,6 +434,7 @@ function Editor({ id }: { id: string | null }) {
       top: isTop(r.score),
       mystery: waiting ? n?.name || "Blind" : null,
       logo: waiting ? null : logoOf(n?.producer),
+      cuvee: waiting || !n ? "" : shortName(n),
       title: n ? wineTitle(n) : "",
       to: r.note ? `note/${r.note.tastingId}` : `note/draft/${r.draft?.draftId}`,
     };
