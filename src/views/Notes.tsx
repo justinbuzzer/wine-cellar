@@ -242,6 +242,8 @@ function TastingHints() {
   const toast = useToast();
   const [gone, setGone] = useState(dismissed);
   const [busy, setBusy] = useState("");
+  /** The card opened to show its wines. */
+  const [open, setOpen] = useState("");
   const groups = useMemo(() => noteGroups(data.tastings, data.drafts).filter((g) => !gone.includes(g.key)).slice(0, 3), [data.tastings, data.drafts, gone]);
   if (!groups.length) return null;
   const dismiss = (g: NoteGroup) => {
@@ -265,16 +267,42 @@ function TastingHints() {
       {groups.map((g) => {
         const n = g.notes.length + g.drafts.length;
         const blind = g.notes.some((x) => x.blind) || g.drafts.some((x) => x.note.blind);
+        const isOpen = open === g.key;
+        // In the order they were written (notes, then drafts).
+        const wines = [
+          ...[...g.notes].sort((a, b) => (a.tastingId ?? "").localeCompare(b.tastingId ?? "")).map((t) => ({ key: t.tastingId ?? "", to: `note/${t.tastingId}`, t, draft: false })),
+          ...g.drafts.map((d) => ({ key: d.draftId, to: `note/draft/${d.draftId}`, t: d.note, draft: true })),
+        ];
         return (
-          <section key={g.key} className="card tasting-hint">
-            <span className="tasting-hint-text">
-              <Icon name={blind ? "blind" : "glass"} /> <strong>{n} notes</strong> on {tastingDay(g.date)}
-              {g.source && <span className="muted"> · {g.source}</span>}
-            </span>
-            <button type="button" className="primary small" disabled={!!busy} onClick={() => void make(g)}>
-              {busy === g.key ? "Making…" : "Make it a tasting"}
-            </button>
-            <button type="button" className="link" aria-label="Not a tasting" title="Not a tasting" onClick={() => dismiss(g)}>✕</button>
+          <section key={g.key} className={isOpen ? "card tasting-hint open" : "card tasting-hint"}>
+            <div className="tasting-hint-head">
+              <button type="button" className="tasting-hint-text" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? "" : g.key)}>
+                <span>
+                  <Icon name={blind ? "blind" : "glass"} /> <strong>{n} notes</strong> on {tastingDay(g.date)}
+                  {g.source && <span className="muted"> · {g.source}</span>}
+                </span>
+                <Chev up={isOpen} />
+              </button>
+              <button type="button" className="primary small" disabled={!!busy} onClick={() => void make(g)}>
+                {busy === g.key ? "Making…" : "Make it a tasting"}
+              </button>
+              <button type="button" className="link" aria-label="Not a tasting" title="Not a tasting" onClick={() => dismiss(g)}>✕</button>
+            </div>
+            {isOpen && (
+              <div className="tasting-hint-wines">
+                {wines.map((w) => (
+                  <a key={w.key} className="tasting-row note-link tasting-hint-wine" href={href(w.to)}>
+                    <ScoreBadge score={w.t.score} size="sm" />
+                    <span className="tasting-hint-name">
+                      <TypeDot type={w.t.type} /> {w.t.producer && <strong>{w.t.producer} </strong>}
+                      {w.t.name ? shortName(w.t) : <span className="muted">No wine yet</span>} <span className="muted">{w.t.vintage}</span>
+                      {w.t.blind && <> <Icon name="blind" /></>}
+                      {w.draft && <span className="muted small"> · draft</span>}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
           </section>
         );
       })}
