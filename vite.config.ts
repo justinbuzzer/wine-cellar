@@ -26,5 +26,7 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base: "/wine-cellar/",
   plugins: [react(), serviceWorker()],
+  // three.js (the 3D line-up on tasting pages) is one ~570 kB file, loaded only there.
+  build: { chunkSizeWarningLimit: 600 },
   server: { port: 5173, strictPort: true },
 });

@@ -6,9 +6,11 @@
 // bottles you have, and the one-time move of tastings to their own sheet.
 
 import { Icon } from "../icons";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { shortName, type Cell, type Wine } from "../data";
 import { LOCATIONS, placeName } from "../locations";
+import { useLogos } from "../logos";
+import { bottleShape } from "../space";
 import {
   localToday, newTastingId, occasionsOf, reservedByWine, tastingDay, tastingTitle, trimChanges, withHeaders,
   type Cut, type Held, type Occasion, type RsRow,
@@ -29,6 +31,10 @@ import { NoteButton, NotesActions, PastSummary, ScoreBox } from "./LineUp";
 import OpenLineUp from "./OpenLineUp";
 import PullList from "./PullList";
 import TastingReveal from "./TastingReveal";
+import type { Bottle3D } from "./Bottles3D";
+
+// The 3D line-up (three.js) loads only when a tasting is opened.
+const Bottles3DView = lazy(() => import("./Bottles3D"));
 
 /** Each wine's reserved bottles (WineID → total and by tasting). */
 export function useHeld(): Map<string, Held> {
@@ -175,6 +181,7 @@ type Item = { kind: "line"; l: DLine } | { kind: "glass"; r: LineResult };
 
 function Editor({ id }: { id: string | null }) {
   const { data, putReserves } = useWorkbook();
+  const logos = useLogos();
   const saveIt = useSaveOccasion();
   const toast = useToast();
   const held = useHeld();
@@ -386,6 +393,51 @@ function Editor({ id }: { id: string | null }) {
 
   const openedTotal = draft.lines.reduce((s, l) => s + l.opened, 0);
 
+  // The line-up as bottles, in pouring order: logo (or producer) and vintage, score once tasted.
+  const logoOf = (producer: string | null | undefined) => logos.get(producer)?.src ?? null;
+  const isTop = (score: number | null) => score !== null && score === topScore;
+  const shelf: Bottle3D[] = items.map((it, i): Bottle3D => {
+    if (it.kind === "line") {
+      const w = wineById.get(it.l.wineId);
+      const row = tasting?.rows.find((r) => r.rowId === it.l.rowId);
+      const res = resultOf(it.l.rowId);
+      const score = res?.score ?? null;
+      const producer = w?.producer ?? row?.producer ?? "";
+      return {
+        key: it.l.key,
+        glass: i + 1,
+        producer,
+        vintage: String(w?.vintage ?? row?.vintage ?? ""),
+        type: w?.type ?? res?.note?.type ?? null,
+        shape: bottleShape(w ?? { type: null, country: null, region: null, location: null, varietal: null, name: row?.name ?? null }),
+        score,
+        top: isTop(score),
+        mystery: null,
+        logo: logoOf(producer),
+        title: w ? wineTitle(w) : row ? wineTitle(row) : it.l.wineId,
+        to: res?.note ? `note/${res.note.tastingId}` : res?.draft ? `note/draft/${res.draft.draftId}` : `wine/${it.l.wineId}`,
+      };
+    }
+    const r = it.r;
+    const n = r.note ?? r.draft?.note ?? null;
+    // A blind glass not revealed yet gives nothing away: a plain sleeved bottle.
+    const waiting = !!r.draft && isBlind(r.draft);
+    return {
+      key: r.key,
+      glass: i + 1,
+      producer: n?.producer ?? "",
+      vintage: n?.vintage === null || n?.vintage === undefined ? "" : String(n.vintage),
+      type: waiting ? null : n?.type ?? null,
+      shape: waiting || !n ? "bordeaux" : bottleShape(n),
+      score: r.score,
+      top: isTop(r.score),
+      mystery: waiting ? n?.name || "Blind" : null,
+      logo: waiting ? null : logoOf(n?.producer),
+      title: n ? wineTitle(n) : "",
+      to: r.note ? `note/${r.note.tastingId}` : `note/draft/${r.draft?.draftId}`,
+    };
+  });
+
   const line = (l: DLine) => {
     const w = wineById.get(l.wineId);
     const row = tasting?.rows.find((r) => r.rowId === l.rowId);
@@ -514,6 +566,8 @@ function Editor({ id }: { id: string | null }) {
         </div>
       )}
 
+      {items.length > 0 && <Shelf bottles={shelf} />}
+
       {tasting && (
         <>
           {!past && tasting.held > 0 && (
@@ -585,6 +639,30 @@ function Editor({ id }: { id: string | null }) {
       )}
     </>
   );
+}
+
+/** The 3D line-up; if it can't load (offline before it was saved, no WebGL), the list below is all there is. */
+function Shelf({ bottles }: { bottles: Bottle3D[] }) {
+  const sig = JSON.stringify(bottles);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const same = useMemo(() => bottles, [sig]);
+  return (
+    <Quiet>
+      <Suspense fallback={<div className="b3d" aria-hidden />}>
+        <Bottles3DView bottles={same} />
+      </Suspense>
+    </Quiet>
+  );
+}
+
+class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /** Where a wine's bottles are: K Cellars boxes and Home racks, with counts (each opens that box). */
