@@ -3,9 +3,9 @@
 // and capsule by colour of wine, and a label with the producer's logo (or their
 // name when there isn't one) with the vintage on a strip below. Scores float
 // above, the top one in gold; a blind glass not revealed yet stands in a black
-// sleeve. Drag a bottle to spin it, drag the table to slide along a long line-up,
-// tap a bottle to bring its label up close (swipe for the next one), tap again to
-// step back. It draws only while something moves, and nothing at all off screen.
+// sleeve. The bottles always face you: drag to slide along a long line-up, tap a
+// bottle to bring its label up close (swipe for the next one), tap again to step
+// back. It draws only while something moves, and nothing at all off screen.
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -339,8 +339,6 @@ interface Built {
   b: Bottle3D;
   /** The pouring number on the table (changes as the order does, without remaking the bottle). */
   pour: THREE.Sprite;
-  /** Spin speed (radians a frame). */
-  vel: number;
   dispose: () => void;
 }
 
@@ -384,7 +382,6 @@ class Stage {
   far = 8;
   focus: string | null = null;
   look = new THREE.Vector3(0, 1.45, 0);
-  dragging: Built | null = null;
   visible = true;
   disposed = false;
   raf = 0;
@@ -540,7 +537,6 @@ class Stage {
       sig: signature(b),
       b,
       pour,
-      vel: 0,
       dispose: () => {
         own.forEach((o) => o.dispose());
         own.length = 0;
@@ -577,7 +573,6 @@ class Stage {
       built.group.position.x = old ? old.group.position.x : x;
       built.group.userData.x = x;
       if (old) {
-        built.group.rotation.y = old.group.rotation.y;
         this.shelf.remove(old.group);
         old.dispose();
       }
@@ -681,24 +676,6 @@ class Stage {
         g.position.x += (x - g.position.x) * e;
         moving = true;
       } else g.position.x = x;
-      if (this.dragging === b) {
-        moving = true;
-        continue;
-      }
-      if (Math.abs(b.vel) > 0.002) {
-        g.rotation.y += b.vel;
-        b.vel *= 0.93;
-        moving = true;
-      } else {
-        // Comes to rest facing you.
-        b.vel = 0;
-        const rest = Math.round(g.rotation.y / (Math.PI * 2)) * Math.PI * 2;
-        const d = rest - g.rotation.y;
-        if (Math.abs(d) > 1e-3) {
-          g.rotation.y += d * (e === 1 ? 1 : 0.08);
-          moving = true;
-        } else g.rotation.y = rest;
-      }
     }
     this.renderer.render(this.scene, this.camera);
     return moving;
@@ -770,7 +747,7 @@ export default function Bottles3D({ bottles, onAddLogo }: { bottles: Bottle3D[];
     s.onFocus = setFocus;
     const canvas = s.renderer.domElement;
 
-    // Pointer: drag a bottle to spin it, drag the table to slide, tap to come close or step back.
+    // Pointer: drag to slide along, tap to come close or step back.
     let down: { x: number; y: number; lastX: number; on: Built | null; moved: boolean; id: number } | null = null;
     const onDown = (e: PointerEvent) => {
       if (e.button > 0) return;
@@ -784,20 +761,14 @@ export default function Bottles3D({ bottles, onAddLogo }: { bottles: Bottle3D[];
       if (!down.moved) {
         down.moved = true;
         canvas.setPointerCapture(e.pointerId);
-        if (!s.focus && down.on) s.dragging = down.on;
       }
       if (s.focus) return; // up close, a swipe moves on (on release)
-      if (s.dragging) {
-        s.dragging.group.rotation.y += dx * 0.013;
-        s.dragging.vel = dx * 0.013;
-        s.kick();
-      } else s.slide(dx);
+      s.slide(dx);
     };
     const onUp = (e: PointerEvent) => {
       if (!down || e.pointerId !== down.id) return;
       const d = down;
       down = null;
-      s.dragging = null;
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
       if (d.moved) {
         const swipe = e.clientX - d.x;
@@ -810,7 +781,6 @@ export default function Bottles3D({ bottles, onAddLogo }: { bottles: Bottle3D[];
     };
     const onCancel = () => {
       down = null;
-      s.dragging = null;
       s.kick();
     };
     canvas.addEventListener("pointerdown", onDown);
