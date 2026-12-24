@@ -27,28 +27,38 @@ function filled(d: Draft, w: Wine | undefined, row: RsRow): NoteState {
 }
 
 export default function TastingReveal({ t }: { t: Occasion }) {
-  const { data, putTasting, putDraft, removeDraft } = useWorkbook();
-  const toast = useToast();
   const blind = useMemo(() => blindOrder(t.drafts), [t.drafts]);
-  const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
   // The wines poured: those opened for it (all of them if none are marked opened yet), in pouring order.
   const pool = useMemo(() => (t.rows.some((r) => r.opened > 0) ? t.rows.filter((r) => r.opened > 0) : t.rows), [t.rows]);
-  /** pair[i] = the row for blind[i], or null. */
-  const [pair, setPair] = useState<(string | null)[]>(() => blind.map((_, i) => pool[i]?.rowId ?? null));
-  const [active, setActive] = useState(() => Math.max(0, pair.findIndex((p) => p === null)));
   const [photo, setPhoto] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // No bottles to tap: the photo it is. It stays up once started, as filling the
+  // drafts leaves none blind and saving them as notes comes after that.
+  if (!photo && !pool.length && blind.length) setPhoto(true);
   const back = `tastings/${encodeURIComponent(t.id)}`;
 
-  if (photo || (!pool.length && blind.length)) {
+  if (photo) {
     return (
       <>
         <a className="back" href={href(back)}>← {tastingTitle(t)}</a>
         <h2 className="st-title"><Icon name="blind" /> Reveal</h2>
-        <Reveal drafts={blind} occasionId={t.id} onClose={() => (pool.length ? setPhoto(false) : go(back))} />
+        <Reveal drafts={blind} occasionId={t.id} onClose={() => (pool.length && blind.length ? setPhoto(false) : go(back))} />
       </>
     );
   }
+  // Paired afresh when the blind drafts change (one added on another device).
+  return <TapReveal key={blind.map((d) => d.draftId).join("|")} t={t} blind={blind} pool={pool} back={back} onPhoto={() => setPhoto(true)} />;
+}
+
+/** Each Blind # paired with a reserved bottle by tapping. */
+function TapReveal({ t, blind, pool, back, onPhoto }: { t: Occasion; blind: Draft[]; pool: RsRow[]; back: string; onPhoto: () => void }) {
+  const { data, putTasting, putDraft, removeDraft } = useWorkbook();
+  const toast = useToast();
+  const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
+  /** pair[i] = the row for blind[i], or null. */
+  const [pair, setPair] = useState<(string | null)[]>(() => blind.map((_, i) => pool[i]?.rowId ?? null));
+  const [active, setActive] = useState(() => Math.max(0, pair.findIndex((p) => p === null)));
+  const [busy, setBusy] = useState(false);
+
   if (!blind.length) {
     return (
       <>
@@ -164,7 +174,7 @@ export default function TastingReveal({ t }: { t: Occasion }) {
         <button type="button" className="primary" disabled={busy || ready === 0} onClick={() => void save()}>
           {busy ? "Saving…" : `Save ${ready} note${ready === 1 ? "" : "s"}`}
         </button>
-        <button type="button" disabled={busy} onClick={() => setPhoto(true)}><Icon name="camera" /> Use a photo</button>
+        <button type="button" disabled={busy} onClick={onPhoto}><Icon name="camera" /> Use a photo</button>
       </div>
     </>
   );

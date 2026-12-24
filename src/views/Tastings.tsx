@@ -60,10 +60,9 @@ export default function Tastings({ arg, sub }: { arg?: string; sub?: string }) {
 const whenText = (date: string | null, today: string) => (date === today ? "Tonight" : date ? tastingDay(date, today) : "No date");
 
 function TastingSub({ id, sub }: { id: string; sub: "pull" | "reveal" }) {
-  const { data } = useWorkbook();
   const t = useOccasions().find((x) => x.id === id);
   if (!t) return <NotFound />;
-  return sub === "pull" ? <PullList t={t} /> : <TastingReveal key={data.drafts.length} t={t} />;
+  return sub === "pull" ? <PullList t={t} /> : <TastingReveal key={id} t={t} />;
 }
 
 function NotFound() {

@@ -515,7 +515,8 @@ function DraftsBox({ drafts }: { drafts: Draft[] }) {
               </button>
             </div>
           )}
-          {!selecting && labelReaderOn() && looseBlind &&
+          {/* Stays up once started: the drafts it fills are no longer blind, and saving them comes after. */}
+          {!selecting && labelReaderOn() && (looseBlind || revealing) &&
             (revealing ? (
               <Reveal onClose={() => setRevealing(false)} />
             ) : (

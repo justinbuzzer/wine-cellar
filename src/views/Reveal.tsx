@@ -24,7 +24,10 @@ export default function Reveal({ onClose, drafts, occasionId }: {
 }) {
   const { data, putDraft, removeDraft, putTasting } = useWorkbook();
   const toast = useToast();
-  const blind = drafts ?? blindOrder(data.drafts.filter((d) => !d.note.occasionId));
+  const waiting = drafts ?? blindOrder(data.drafts.filter((d) => !d.note.occasionId));
+  /** The drafts as they were when paired: once filled they're no longer blind, but this is still about them. */
+  const [paired, setPaired] = useState<Draft[] | null>(null);
+  const blind = paired ?? waiting;
   const [bottles, setBottles] = useState<LabelResult[] | null>(null);
   /** pair[i] = index of the bottle for blind[i], or -1 for none. */
   const [pair, setPair] = useState<number[]>([]);
@@ -48,7 +51,8 @@ export default function Reveal({ onClose, drafts, occasionId }: {
 
   function gotBottles(b: LabelResult[]) {
     setBottles(b);
-    setPair(blind.map((_, i) => (i < b.length ? i : -1)));
+    setPaired(waiting);
+    setPair(waiting.map((_, i) => (i < b.length ? i : -1)));
   }
 
   function gotPart(b: LabelResult[]) {
@@ -159,19 +163,21 @@ export default function Reveal({ onClose, drafts, occasionId }: {
     const finished = done.filter((x) => validate(x.state).length === 0);
     async function saveFinished() {
       setBusy("Saving your notes…");
-      let n = 0;
+      const saved: string[] = [];
       try {
         for (const x of finished) {
           const t = await addTasting(data.file.id, toCells(x.state));
           putTasting(t);
           await deleteDraft(data.file.id, x.draft.draftId);
           removeDraft(x.draft.draftId);
-          n++;
+          saved.push(x.draft.draftId);
         }
-        toast({ text: `${n} tasting note${n === 1 ? "" : "s"} saved.` });
+        toast({ text: `${saved.length} tasting note${saved.length === 1 ? "" : "s"} saved.` });
         onClose();
       } catch (e) {
-        toast({ text: `${describeError(e)} (${n} saved before this.)`, error: true });
+        // Trying again mustn't save the first ones twice.
+        setDone((d) => d && d.filter((x) => !saved.includes(x.draft.draftId)));
+        toast({ text: `${describeError(e)} (${saved.length} saved before this.)`, error: true });
       } finally {
         setBusy(null);
       }
@@ -187,7 +193,7 @@ export default function Reveal({ onClose, drafts, occasionId }: {
               <a href={href(`note/draft/${x.draft.draftId}`)}>
                 <TypeDot type={x.state.type || null} /> {[x.state.producer, x.state.name, x.state.vintage].filter(Boolean).join(" ")}
               </a>{" "}
-              <span className="muted small">{validate(x.state).length === 0 ? `score ${x.state.score}` : "not finished: stays a draft"}</span>
+              <span className="muted small">{validate(x.state).length > 0 ? "not finished: stays a draft" : x.state.score ? `score ${x.state.score}` : "no score"}</span>
             </li>
           ))}
         </ul>
@@ -201,7 +207,7 @@ export default function Reveal({ onClose, drafts, occasionId }: {
             {finished.length ? "Check them first" : "Done"}
           </button>
         </div>
-        {finished.length > 0 && <p className="muted small">Finished = has a type and a score. The rest stay in Drafts.</p>}
+        {finished.length > 0 && <p className="muted small">Finished = has a type. The rest stay in Drafts.</p>}
       </div>
     );
   }
@@ -265,7 +271,7 @@ export default function Reveal({ onClose, drafts, occasionId }: {
         <button type="button" className="primary" disabled={!!busy || (used.size === 0 && !(startExtra && extra.length))} onClick={() => void fill()}>
           {busy ?? `Fill ${[used.size ? `${pair.filter((p) => p >= 0).length} draft${pair.filter((p) => p >= 0).length === 1 ? "" : "s"}` : "", startExtra && extra.length ? `start ${extra.length} new` : ""].filter(Boolean).join(" and ")}`}
         </button>
-        <button type="button" className="link" disabled={!!busy} onClick={() => setBottles(null)}>{parts.length > 1 ? "Back to the parts" : "Add a part or retake"}</button>
+        <button type="button" className="link" disabled={!!busy} onClick={() => { setBottles(null); setPaired(null); }}>{parts.length > 1 ? "Back to the parts" : "Add a part or retake"}</button>
         <button type="button" className="link" disabled={!!busy} onClick={onClose}>Cancel</button>
       </div>
     </div>
