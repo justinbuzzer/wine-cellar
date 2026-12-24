@@ -2,10 +2,10 @@
 // (fresh read, locate by TastingID, write only changed cells).
 
 import { config } from "./config";
-import { headersOf, LINK_COLUMNS, recordFrom, toTasting, type Cell, type Tasting } from "./data";
+import { headersOf, LINK_COLUMNS, ORDER_COLUMNS, recordFrom, toTasting, type Cell, type Tasting } from "./data";
 import { withSession, type Workbook } from "./graph";
 import { AGE_FORMULA } from "./notesmodel";
-import { appendRow, ensureColumns, fillsAny, locateById, nextId, setCells } from "./tableops";
+import { appendRow, ensureColumns, fillsAny, locateById, nextId, setCells, type Located } from "./tableops";
 import type { TableSnapshot } from "./graph";
 import { BLIND_COLUMNS } from "./blindmodel";
 
@@ -19,9 +19,9 @@ function withAge(rec: Record<string, Cell>): Record<string, Cell> {
   return rec;
 }
 
-/** Blind and tasting-link columns these cells fill (added to the table the first time). */
+/** Blind, tasting-link and pour-order columns these cells fill (added to the table the first time). */
 export function extraColumns(cells: Record<string, Cell>): string[] {
-  return [...(fillsAny(cells, BLIND_COLUMNS) ? BLIND_COLUMNS : []), ...(fillsAny(cells, LINK_COLUMNS) ? LINK_COLUMNS : [])];
+  return [BLIND_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
 }
 
 async function withExtras(wb: Workbook, snap: TableSnapshot, cells: Record<string, Cell>): Promise<TableSnapshot> {
@@ -64,6 +64,7 @@ export function updateTasting(itemId: string, tastingId: string, changes: Record
 /**
  * Within a session: puts notes on a tasting (`occasionId`), or takes them off it
  * (""). Notes no longer in the spreadsheet are skipped. Returns the notes changed.
+ * A pour order belongs to the tasting it was set at, so it goes when that changes.
  */
 export async function linkNotesIn(wb: Workbook, noteIds: string[], occasionId: string): Promise<Tasting[]> {
   if (!noteIds.length) return [];
@@ -75,7 +76,34 @@ export async function linkNotesIn(wb: Workbook, noteIds: string[], occasionId: s
   for (const id of noteIds) {
     if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
     const at = locateById(snap, "TastingID", id, "Tasting note");
-    await setCells(wb, at, { [LINK_COLUMNS[0]]: occasionId });
+    await setCells(wb, at, linkCells(at, occasionId));
+    out.push(toTasting(withAge(recordFrom(at.headers, at.row))));
+  }
+  return out;
+}
+
+/** The cells that put a note or draft on a tasting (or take it off). */
+export function linkCells(at: Located, occasionId: string): Record<string, Cell> {
+  const moved = String(at.row[at.col(LINK_COLUMNS[0])] ?? "") !== occasionId;
+  return { [LINK_COLUMNS[0]]: occasionId, ...(moved && at.headers.includes(ORDER_COLUMNS[0]) ? { [ORDER_COLUMNS[0]]: "" } : {}) };
+}
+
+/** A note's (or draft's) place in its tasting's pouring order. */
+export interface PourSet {
+  id: string;
+  pour: number;
+}
+
+/** Within a session: sets notes' places in the pouring order. Notes no longer in the spreadsheet are skipped. Returns the notes changed. */
+export async function pourNotesIn(wb: Workbook, list: PourSet[]): Promise<Tasting[]> {
+  if (!list.length) return [];
+  const snap = await ensureColumns(wb, TABLE, await wb.readTable(TABLE), ORDER_COLUMNS);
+  const idCol = headersOf(snap.values[0]).indexOf("TastingID");
+  const out: Tasting[] = [];
+  for (const { id, pour } of list) {
+    if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
+    const at = locateById(snap, "TastingID", id, "Tasting note");
+    await setCells(wb, at, { [ORDER_COLUMNS[0]]: pour });
     out.push(toTasting(withAge(recordFrom(at.headers, at.row))));
   }
   return out;

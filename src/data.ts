@@ -60,6 +60,9 @@ export const TASTING_COLUMNS = [
 /** Linking a note (or draft) to its tasting: added to Tasted and Drafts the first time it's needed. */
 export const LINK_COLUMNS = ["Tasting"] as const;
 
+/** Its place in that tasting's pouring order: added to Tasted and Drafts the first time one is set. */
+export const ORDER_COLUMNS = ["Pour"] as const;
+
 export interface SchemaCheck {
   missing: string[];
   extra: string[];
@@ -232,6 +235,8 @@ export interface Tasting {
   guess: BlindGuess | null;
   /** The tasting it was written at (its TastingID on the Tastings sheet), from the "Tasting" column. */
   occasionId: string | null;
+  /** Place in that tasting's pouring order (1 = first), or null if not set. A reserved wine's is on its reserved row. */
+  pour: number | null;
 }
 
 export function toTasting(r: Record<string, Cell>): Tasting {
@@ -276,6 +281,7 @@ export function toTasting(r: Record<string, Cell>): Tasting {
       vintage: str(r["Guess Vintage"] ?? null),
     },
     occasionId: str(r["Tasting"] ?? null),
+    pour: num(r["Pour"] ?? null),
   };
 }
 

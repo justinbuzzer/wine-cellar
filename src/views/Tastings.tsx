@@ -15,7 +15,7 @@ import {
   localToday, newTastingId, occasionsOf, reservedByWine, tastingDay, tastingTitle, trimChanges, withHeaders,
   type Cut, type Held, type Occasion, type RsRow,
 } from "../reservemodel";
-import { legacyLinks, lineResults, summarise, type LineResult } from "../lineupmodel";
+import { legacyLinks, lineResults, pourOf, summarise, type LineResult } from "../lineupmodel";
 import { changeReserves, moveTastings, restoreReserved, rowCells } from "../reserves";
 import { isBlindTasting, useOccasions, useSaveOccasion } from "../occasions";
 import { blindOrder, isBlind } from "../reveal";
@@ -158,6 +158,8 @@ interface Draft {
   date: string;
   where: string;
   lines: DLine[];
+  /** Every glass's key, in pouring order (wines just added aren't in it yet: they follow the other reserved ones). */
+  order: string[];
 }
 
 const draftOf = (t: Occasion | undefined): Draft => ({
@@ -165,18 +167,26 @@ const draftOf = (t: Occasion | undefined): Draft => ({
   date: t?.date ?? "",
   where: t?.where ?? "",
   lines: (t?.rows ?? []).map((r) => ({ key: r.rowId, rowId: r.rowId, wineId: r.wineId, bottles: r.bottles, opened: r.opened })),
+  order: t ? lineResults(t).map((r) => r.key) : [],
 });
 const same = (a: Draft, b: Draft) =>
   a.name.trim() === b.name.trim() &&
   a.date === b.date &&
   a.where.trim() === b.where.trim() &&
   a.lines.length === b.lines.length &&
-  a.lines.every((l, i) => l.rowId === b.lines[i].rowId && l.bottles === b.lines[i].bottles);
+  a.lines.every((l, i) => l.rowId === b.lines[i].rowId && l.bottles === b.lines[i].bottles) &&
+  a.order.join() === b.order.join();
 
 let keyN = 0;
 const newKey = () => `rs-${Date.now()}-${keyN++}`;
 
-type Item = { kind: "line"; l: DLine } | { kind: "glass"; r: LineResult };
+type Item = { kind: "line"; key: string; l: DLine } | { kind: "glass"; key: string; r: LineResult };
+
+/** The changed notes or drafts, over the ones on screen. */
+const merged = <T,>(all: T[], changed: T[], id: (x: T) => string | null): T[] => {
+  const by = new Map(changed.map((x) => [id(x), x] as const));
+  return all.map((x) => by.get(id(x)) ?? x);
+};
 
 function Editor({ id }: { id: string | null }) {
   const { data, putReserves } = useWorkbook();
@@ -207,29 +217,40 @@ function Editor({ id }: { id: string | null }) {
     lastBase.current = base;
     setDraft((d) => (same(d, prev) ? base : d));
   }, [base]);
-  // Dragging a wine: followed on the whole page, since the lines move under the pointer.
+  // Dragging a wine: followed on the whole page, since the lines move under the
+  // pointer. Near the top or bottom of the screen the page scrolls along.
   useEffect(() => {
     if (!dragKey) return;
-    const move = (e: PointerEvent) => {
-      if (!listRef.current) return;
+    let y: number | null = null;
+    const place = () => {
+      if (!listRef.current || y === null) return;
+      const at = y;
       const others = [...listRef.current.querySelectorAll<HTMLElement>("[data-line]")].filter((el) => el.dataset.line !== dragKey);
       const to = others.filter((el) => {
         const r = el.getBoundingClientRect();
-        return r.top + r.height / 2 < e.clientY;
+        return r.top + r.height / 2 < at;
       }).length;
-      setDraft((d) => {
-        const from = d.lines.findIndex((l) => l.key === dragKey);
-        if (from < 0) return d;
-        const rest = d.lines.filter((l) => l.key !== dragKey);
-        const lines = [...rest.slice(0, to), d.lines[from], ...rest.slice(to)];
-        return lines.every((l, k) => l.key === d.lines[k].key) ? d : { ...d, lines };
-      });
+      const keys = others.map((el) => el.dataset.line ?? "");
+      const order = [...keys.slice(0, to), dragKey, ...keys.slice(to)];
+      setDraft((d) => (d.order.join() === order.join() ? d : { ...d, order }));
     };
+    const move = (e: PointerEvent) => {
+      y = e.clientY;
+      place();
+    };
+    const scroll = window.setInterval(() => {
+      if (y === null) return;
+      const by = y < 90 ? -10 : y > window.innerHeight - 90 ? 10 : 0;
+      if (!by) return;
+      window.scrollBy(0, by);
+      place();
+    }, 16);
     const up = () => setDragKey(null);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
+      window.clearInterval(scroll);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
@@ -240,12 +261,22 @@ function Editor({ id }: { id: string | null }) {
   const past = tasting?.past ?? false;
   const today = localToday();
   const resultOf = (rowId?: string) => results.find((r) => r.row && r.row.rowId === rowId);
-  const topScore = summarise(results).best;
-  // The reserved wines (in the order being set), then the other glasses: notes and drafts written at it.
-  const items: Item[] = [...draft.lines.map((l) => ({ kind: "line" as const, l })), ...results.filter((r) => !r.row).map((r) => ({ kind: "glass" as const, r }))];
+  const { best: topScore, wines: poured } = summarise(results);
+  // Every glass in the order being set: the reserved wines, and the notes and drafts written at it.
+  const others = results.filter((r) => !r.row);
+  const placed = new Map(draft.order.map((key, i) => [key, i] as const));
+  const lastLine = Math.max(-1, ...draft.lines.map((l) => placed.get(l.key) ?? -1));
+  const placeOf = (it: Item) => placed.get(it.key) ?? (it.kind === "line" ? lastLine + 0.5 : 9999);
+  const items = [
+    ...draft.lines.map((l): Item => ({ kind: "line", key: l.key, l })),
+    ...others.map((r): Item => ({ kind: "glass", key: r.key, r })),
+  ].sort((a, b) => placeOf(a) - placeOf(b));
+  const glassOf = new Map(items.map((it, i) => [it.key, i + 1] as const));
   const scoreOf = (it: Item) => (it.kind === "line" ? resultOf(it.l.rowId)?.score : it.r.score) ?? -1;
-  const shown = past && best ? [...items].sort((a, b) => scoreOf(b) - scoreOf(a)) : items;
-  const canDrag = !past && draft.lines.length > 1;
+  // (With one wine tasted there's no Best first / Pour order choice.)
+  const byScore = past && best && poured > 1;
+  const shown = byScore ? [...items].sort((a, b) => scoreOf(b) - scoreOf(a)) : items;
+  const canDrag = !byScore && items.length > 1;
   const night = (tasting?.opened ?? 0) > 0;
   const tastingHref = (path: string) => `${path}/${encodeURIComponent(tasting?.id ?? "")}`;
 
@@ -254,6 +285,19 @@ function Editor({ id }: { id: string | null }) {
     e.preventDefault();
     setDragKey(key);
   };
+
+  const grip = (key: string) =>
+    canDrag && (
+      <span
+        className="rs-grip"
+        role="button"
+        aria-label="Drag to change the pouring order"
+        title="Drag to change the pouring order"
+        onPointerDown={(e) => onGripDown(e, key)}
+      >
+        ⋮⋮
+      </span>
+    );
 
   /** Bottles of this wine held by other tastings. */
   const elsewhere = (wineId: string) => (held.get(wineId)?.by ?? []).filter((b) => b.id !== id).reduce((s, b) => s + b.bottles, 0);
@@ -275,11 +319,11 @@ function Editor({ id }: { id: string | null }) {
     const saved = new Map((tasting?.rows ?? []).map((r) => [r.rowId, r] as const));
     const set: { rowId: string; cells: Record<string, Cell> }[] = [];
     const add: Record<string, Cell>[] = [];
-    for (const [i, l] of draft.lines.entries()) {
+    for (const l of draft.lines) {
       const r = l.rowId ? saved.get(l.rowId) : undefined;
       // A wine already opened for the tasting can have none left held.
       const n = Math.max(l.opened > 0 ? 0 : 1, Math.min(l.bottles, maxFor(l.wineId) || l.bottles));
-      const pour = i + 1;
+      const pour = glassOf.get(l.key)!;
       if (r) {
         const cells: Record<string, Cell> = {};
         if (r.bottles !== n) cells.Bottles = n;
@@ -291,15 +335,22 @@ function Editor({ id }: { id: string | null }) {
       }
     }
     const remove = (tasting?.rows ?? []).filter((r) => !draft.lines.some((l) => l.rowId === r.rowId)).map((r) => r.rowId);
+    // Notes and drafts get a place too once they're anywhere but after the reserved wines in the order written.
+    const asWritten = items.slice(draft.lines.length).map((it) => it.key).join() === others.map((r) => r.key).join();
+    const move = !asWritten || others.some((r) => pourOf(r) !== null) ? others.filter((r) => pourOf(r) !== glassOf.get(r.key)) : [];
+    const order = {
+      notes: move.flatMap((r) => (r.note?.tastingId ? [{ id: r.note.tastingId, pour: glassOf.get(r.key)! }] : [])),
+      drafts: move.flatMap((r) => (r.draft ? [{ id: r.draft.draftId, pour: glassOf.get(r.key)! }] : [])),
+    };
     const header = !tasting || name !== tasting.name || date !== tasting.date || where !== tasting.where ? { id: tastingId, name, date, where } : undefined;
     setBusy(true);
     try {
-      const r = await saveIt({ header, rows: set.length || add.length || remove.length ? { set, add, remove } : undefined });
+      const r = await saveIt({ header, rows: set.length || add.length || remove.length ? { set, add, remove } : undefined, order: move.length ? order : undefined });
       toast({ text: tasting ? "Tasting saved." : add.length ? `${name}: ${bottles(total)} reserved.` : `${name} added to your tastings.` });
       setDetails(false);
       if (!id) go(`tastings/${encodeURIComponent(tastingId)}`);
       else {
-        const now = occasionsOf({ events: r.events, reserved: withHeaders(r.rows, r.events), tastings: data.tastings, drafts: data.drafts });
+        const now = occasionsOf({ events: r.events, reserved: withHeaders(r.rows, r.events), tastings: merged(data.tastings, r.notes, (n) => n.tastingId), drafts: merged(data.drafts, r.drafts, (d) => d.draftId) });
         setDraft(draftOf(now.find((t) => t.id === tastingId)));
       }
     } catch (e) {
@@ -347,6 +398,8 @@ function Editor({ id }: { id: string | null }) {
     const notes = r.note?.tastingId ? [r.note.tastingId] : [];
     const drafts = r.draft ? [r.draft.draftId] : [];
     const to = tasting.id;
+    const pour = pourOf(r);
+    const order = pour === null ? undefined : { notes: notes.map((id) => ({ id, pour })), drafts: drafts.map((id) => ({ id, pour })) };
     setBusy(true);
     try {
       await saveIt({ link: { notes, drafts, to: "" } });
@@ -356,7 +409,7 @@ function Editor({ id }: { id: string | null }) {
           label: "Undo",
           run: async () => {
             try {
-              await saveIt({ link: { notes, drafts, to } });
+              await saveIt({ link: { notes, drafts, to }, order });
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -445,22 +498,11 @@ function Editor({ id }: { id: string | null }) {
     const res = resultOf(l.rowId);
     const max = maxFor(l.wineId);
     const opened = l.opened > 0;
-    const glass = draft.lines.indexOf(l) + 1;
     return (
       <div key={l.key} data-line={l.key} className={`sl-line${dragKey === l.key ? " rs-dragging" : ""}`}>
         <div className="sl-line-top">
-          {canDrag && (
-            <span
-              className="rs-grip"
-              role="button"
-              aria-label="Drag to change the pouring order"
-              title="Drag to change the pouring order"
-              onPointerDown={(e) => onGripDown(e, l.key)}
-            >
-              ⋮⋮
-            </span>
-          )}
-          {(night || past) && <span className="rs-glass" title="Pouring order">{glass}</span>}
+          {grip(l.key)}
+          {(night || past) && <span className="rs-glass" title="Pouring order">{glassOf.get(l.key)}</span>}
           <TypeDot type={w?.type ?? null} />
           <span className="sl-wine">
             {w ? <a href={href(`wine/${w.wineId}`)}><strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage ?? ""}</span></a> : <>{row ? wineTitle(row) : l.wineId} <span className="warn small">· no longer in the cellar</span></>}
@@ -505,9 +547,10 @@ function Editor({ id }: { id: string | null }) {
     const waiting = !!r.draft && isBlind(r.draft);
     const to = r.note ? `note/${r.note.tastingId}` : `note/draft/${r.draft?.draftId}`;
     return (
-      <div key={r.key} className="sl-line">
+      <div key={r.key} data-line={r.key} className={`sl-line${dragKey === r.key ? " rs-dragging" : ""}`}>
         <div className="sl-line-top">
-          {(night || past) && <span className="rs-glass" title="Pouring order">{r.glass}</span>}
+          {grip(r.key)}
+          {(night || past) && <span className="rs-glass" title="Pouring order">{glassOf.get(r.key)}</span>}
           <TypeDot type={n?.type ?? null} />
           <span className="sl-wine">
             <a href={href(to)}>

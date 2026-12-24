@@ -151,9 +151,9 @@ export interface LineResult {
 }
 
 /**
- * Each glass of a tasting with its note (or draft) and score: its reserved wines in
- * pouring order, each with its note, then the other notes written at it, then the
- * drafts (blind ones in their order).
+ * Each glass of a tasting with its note (or draft) and score, in pouring order. Those
+ * with no place set come last: its reserved wines, each with its note, then the
+ * other notes written at it, then the drafts (blind ones in their order).
  */
 export function lineResults(t: Occasion): LineResult[] {
   const notes = [...t.notes];
@@ -169,8 +169,12 @@ export function lineResults(t: Occasion): LineResult[] {
   });
   for (const n of notes) out.push({ key: `n-${n.tastingId}`, row: null, glass: 0, note: n, draft: null, score: n.score });
   for (const d of drafts) out.push({ key: `d-${d.draftId}`, row: null, glass: 0, note: null, draft: d, score: d.note.score });
-  return out.map((r, i) => ({ ...r, glass: i + 1 }));
+  return out.sort((a, b) => (pourOf(a) ?? 9999) - (pourOf(b) ?? 9999)).map((r, i) => ({ ...r, glass: i + 1 }));
 }
+
+/** A glass's place in the pouring order as saved: its reserved row's, else its note's or draft's. */
+export const pourOf = (r: Pick<LineResult, "row" | "note" | "draft">): number | null =>
+  (r.row ? r.row.pour : (r.note ?? r.draft?.note)?.pour) ?? null;
 
 /** A glass that was drunk: a wine opened for it, or one with a note or draft. */
 export const wasPoured = (r: LineResult) => (r.row?.opened ?? 0) > 0 || !!r.note || !!r.draft;

@@ -12,8 +12,8 @@ import {
 } from "./reservemodel";
 import { excelSerial } from "./notesmodel";
 import { ensureColumns, locateById, setCells } from "./tableops";
-import { linkNotesIn } from "./notes";
-import { linkDraftsIn, type Draft } from "./drafts";
+import { linkNotesIn, pourNotesIn, type PourSet } from "./notes";
+import { linkDraftsIn, pourDraftsIn, type Draft } from "./drafts";
 
 export const RS_SPEC: LogSpec = {
   table: "Reserved",
@@ -106,6 +106,8 @@ export interface OccasionChange {
   rows?: RsWrite;
   /** Notes and drafts to put on a tasting (or, with to: "", take off theirs). */
   link?: { notes: string[]; drafts: string[]; to: string };
+  /** Places in the pouring order for its notes and drafts of wines that weren't reserved (a reserved wine's is on its row). */
+  order?: { notes: PourSet[]; drafts: PourSet[] };
   /** Take the tasting off the Tastings sheet. */
   drop?: string;
 }
@@ -126,9 +128,14 @@ export interface OccasionResult {
 export function saveOccasion(itemId: string, c: OccasionChange): Promise<OccasionResult> {
   return withSession(itemId, async (wb) => {
     if (c.header) await putHeaderIn(wb, c.header);
-    if (c.rows) await apply(wb, c.rows);
     const notes = c.link ? await linkNotesIn(wb, c.link.notes, c.link.to) : [];
     const drafts = c.link ? await linkDraftsIn(wb, c.link.drafts, c.link.to) : [];
+    if (c.order) {
+      notes.push(...(await pourNotesIn(wb, c.order.notes)));
+      drafts.push(...(await pourDraftsIn(wb, c.order.drafts)));
+    }
+    // Last, so trying again after a failure doesn't add the same wines twice.
+    if (c.rows) await apply(wb, c.rows);
     if (c.drop) await removeLog(wb, TS_SPEC, c.drop);
     return { events: await eventRows(wb), rows: await allRows(wb), notes, drafts };
   });

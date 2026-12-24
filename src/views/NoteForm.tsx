@@ -614,7 +614,7 @@ export default function NoteForm({
                 onChange={(e) => {
                   autoOcc.current = false;
                   const t = occasions.find((x) => x.id === e.target.value);
-                  setF((p) => ({ ...p, occasionId: e.target.value, source: p.source || t?.where || "" }));
+                  setF((p) => ({ ...p, occasionId: e.target.value, pour: null, source: p.source || t?.where || "" }));
                 }}
               >
                 <option value="">None</option>

@@ -30,8 +30,12 @@ export function nextBlindNumber(drafts: Draft[], done = 0): number {
   return Math.max(0, done, ...nums) + 1;
 }
 
-/** Blind drafts in tasting order: by their number when all are numbered, else in the order written. */
+/** Blind drafts in tasting order: as put in pouring order, else by their number when all are numbered, else in the order written. */
 export function blindOrder(drafts: Draft[]): Draft[] {
+  return asWritten(drafts).sort((a, b) => (a.note.pour ?? 9999) - (b.note.pour ?? 9999));
+}
+
+function asWritten(drafts: Draft[]): Draft[] {
   const blind = drafts.filter(isBlind);
   const nums = blind.map((d) => blindNumber(d.note.name));
   const byId = (a: Draft, b: Draft) => a.draftId.localeCompare(b.draftId);

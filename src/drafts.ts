@@ -3,19 +3,20 @@
 // Tasted table. Same columns as Tasted, plus DraftID and when it was saved.
 
 import { config } from "./config";
-import { headersOf, LINK_COLUMNS, TASTING_COLUMNS, toTasting, type Cell, type Tasting } from "./data";
+import { headersOf, LINK_COLUMNS, ORDER_COLUMNS, TASTING_COLUMNS, recordFrom, toTasting, type Cell, type Tasting } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
 import { appendLog, appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { ensureColumns, fillsAny, locateById, setCells } from "./tableops";
 import { BLIND_COLUMNS } from "./blindmodel";
+import { linkCells, type PourSet } from "./notes";
 
 const NOTE_COLUMNS = TASTING_COLUMNS.filter((c) => c !== "TastingID" && c !== "Age Tasted");
 
-export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS, ...LINK_COLUMNS] as const;
+export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS, ...LINK_COLUMNS, ...ORDER_COLUMNS] as const;
 
-/** Blind and tasting-link columns these cells fill (added to the Drafts table the first time). */
+/** Blind, tasting-link and pour-order columns these cells fill (added to the Drafts table the first time). */
 function extras(cells: Record<string, Cell>): string[] {
-  return [...(fillsAny(cells, BLIND_COLUMNS) ? BLIND_COLUMNS : []), ...(fillsAny(cells, LINK_COLUMNS) ? LINK_COLUMNS : [])];
+  return [BLIND_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
 }
 
 const SPEC: LogSpec = {
@@ -71,6 +72,7 @@ function draftCells(fields: Record<string, Cell>): Record<string, Cell> {
   for (const c of NOTE_COLUMNS) out[c] = fields[c] ?? "";
   for (const c of BLIND_COLUMNS) out[c] = fields[c] ?? "";
   for (const c of LINK_COLUMNS) out[c] = fields[c] ?? "";
+  for (const c of ORDER_COLUMNS) out[c] = fields[c] ?? "";
   return out;
 }
 
@@ -135,10 +137,25 @@ export async function linkDraftsIn(wb: Workbook, draftIds: string[], occasionId:
   for (const id of draftIds) {
     if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
     const at = locateById(snap, SPEC.idHeader, id, "Draft");
-    await setCells(wb, at, { [LINK_COLUMNS[0]]: occasionId });
-    const rec: Record<string, Cell> = {};
-    at.headers.forEach((h, i) => (rec[h] = at.row[i] === "" ? null : at.row[i]));
-    out.push(toDraft(rec));
+    await setCells(wb, at, linkCells(at, occasionId));
+    out.push(toDraft(recordFrom(at.headers, at.row)));
+  }
+  return out;
+}
+
+/** Within a session: sets drafts' places in the pouring order. Drafts no longer in the spreadsheet are skipped. Returns the drafts changed. */
+export async function pourDraftsIn(wb: Workbook, list: PourSet[]): Promise<Draft[]> {
+  if (!list.length) return [];
+  let snap = await readLog(wb, SPEC.table);
+  if (!snap) return [];
+  snap = await ensureColumns(wb, SPEC.table, snap, ORDER_COLUMNS);
+  const idCol = headersOf(snap.values[0]).indexOf(SPEC.idHeader);
+  const out: Draft[] = [];
+  for (const { id, pour } of list) {
+    if (!snap.values.some((r, k) => k > 0 && String(r[idCol] ?? "") === id)) continue;
+    const at = locateById(snap, SPEC.idHeader, id, "Draft");
+    await setCells(wb, at, { [ORDER_COLUMNS[0]]: pour });
+    out.push(toDraft(recordFrom(at.headers, at.row)));
   }
   return out;
 }
