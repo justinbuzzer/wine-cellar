@@ -7,33 +7,54 @@ import { appellationKey } from "./appellations";
 /** The workbook columns for blind tastings, added to Tasted and Drafts the first time they're needed. */
 export const BLIND_COLUMNS = ["Blind", "Guess Grape", "Guess Country", "Guess Region", "Guess Vintage"] as const;
 
+/** Which guesses you were sure of ("Grape, Country"), added the first time one is marked. */
+export const SURE_COLUMNS = ["Guess Sure"] as const;
+
+export const GUESS_LABELS = ["Grape", "Country", "Region", "Vintage"] as const;
+export type GuessLabel = (typeof GUESS_LABELS)[number];
+
+/** "Grape, Country" → the guesses you were sure of. */
+export const sureOf = (s: string | null | undefined): GuessLabel[] => {
+  const said = new Set((s ?? "").toLowerCase().split(/[^a-z]+/));
+  return GUESS_LABELS.filter((l) => said.has(l.toLowerCase()));
+};
+
 export interface BlindGuess {
   grape: string | null;
   country: string | null;
   region: string | null;
   vintage: string | null;
+  /** The ones you were sure of: "Grape, Country". */
+  sure: string | null;
 }
 
 export type Mark = "right" | "close" | "wrong" | "none";
 
 export interface GuessRow {
-  label: "Grape" | "Country" | "Region" | "Vintage";
+  label: GuessLabel;
   said: string;
   was: string;
   mark: Mark;
 }
 
 const n = (s: string | null | undefined) => appellationKey(s ?? "");
-const grapesOf = (s: string | null | undefined) =>
+
+/** One grape under two names. */
+const SAME_GRAPE = new Map(
+  [["Shiraz", "Syrah"], ["Garnacha", "Grenache"], ["Garnacha Blanca", "Grenache Blanc"], ["Pinot Grigio", "Pinot Gris"], ["Monastrell", "Mourvèdre"], ["Zinfandel", "Primitivo"]].map(([a, b]) => [n(a), n(b)] as const),
+);
+/** A varietal's grapes, as keys to match by: "80% Shiraz, 20% Viognier" → syrah, viognier. */
+export const grapeKeys = (s: string | null | undefined): string[] =>
   (s ?? "")
     .split(/[,;/&+]|\band\b/i)
-    .map((g) => n(g))
-    .filter(Boolean);
+    .map((g) => n(g.replace(/\d+(?:[.,]\d+)?\s*%/g, " ")))
+    .filter(Boolean)
+    .map((g) => SAME_GRAPE.get(g) ?? g);
 
 /** A guessed grape matches if it's one of the wine's (or a fuller name of it, e.g. "Pinot Noir" for "Pinot"). */
 function grapeMark(said: string, was: string): Mark {
-  const guess = grapesOf(said);
-  const actual = grapesOf(was);
+  const guess = grapeKeys(said);
+  const actual = grapeKeys(was);
   if (!guess.length || !actual.length) return "none";
   return guess.some((g) => actual.some((a) => a === g || (g.length >= 4 && (a.startsWith(`${g} `) || a.endsWith(` ${g}`))))) ? "right" : "wrong";
 }
@@ -75,7 +96,10 @@ export function scoreGuess(
   ];
 }
 
-export const hasGuess = (g: BlindGuess | null | undefined): boolean => !!g && Object.values(g).some((v) => !!v && String(v).trim());
+export const hasGuess = (g: BlindGuess | null | undefined): boolean => !!g && [g.grape, g.country, g.region, g.vintage].some((v) => !!v && !!String(v).trim());
+
+/** Counted as right: a vintage one year off is too. */
+export const isHit = (m: Mark): boolean => m === "right" || m === "close";
 
 // ---- Performance across blind tastings ---------------------------------------------
 
@@ -99,7 +123,7 @@ export interface BlindStats {
   past: { tastingId: string | null; title: string; date: string | null; hits: number; marked: number }[];
 }
 
-type BlindNote = {
+export type BlindNote = {
   tastingId: string | null;
   producer: string | null;
   name: string | null;
@@ -116,9 +140,11 @@ type BlindNote = {
   occasionId?: string | null;
 };
 
-/** Finished notes tasted blind, with guesses, whose wine is known. */
+/** A finished note tasted blind, with guesses, whose wine is known. */
+export const isMarked = (t: BlindNote): boolean => t.blind && hasGuess(t.guess) && !!(t.producer || t.wineId);
+
 export function blindStats(notes: BlindNote[]): BlindStats {
-  const done = notes.filter((t) => t.blind && hasGuess(t.guess) && (t.producer || t.wineId));
+  const done = notes.filter(isMarked);
   const fields = Object.fromEntries((["Grape", "Country", "Region", "Vintage"] as const).map((k) => [k, { hits: 0, exact: 0, marked: 0 }])) as BlindStats["fields"];
   const dinners = new Map<string, { occasionId: string | null; date: string | null; wines: number; hits: number; marked: number }>();
   const grapes = new Map<string, { grape: string; tasted: number; right: number }>();
@@ -134,7 +160,7 @@ export function blindStats(notes: BlindNote[]): BlindStats {
       const f = fields[r.label];
       f.marked++;
       marked++;
-      if (r.mark === "right" || r.mark === "close") {
+      if (isHit(r.mark)) {
         f.hits++;
         hits++;
       }

@@ -30,7 +30,7 @@ export default function Help() {
     { q: "Turn on selling, blind tastings and more", a: <>{go("settings/cellar", "Settings › Your cellar › Features")}. Each switch shows or hides that part of the app.</> },
     ft.selling && { q: "Sell bottles", a: <>On the wine's page tap <b>Sell</b>, or tap the coin at the top of the Cellar. Sale lists are under Wine list › Sale lists.</> },
     ft.reserving && { q: "Hold bottles for a tasting", a: <>On the wine's page, tap <b>⋯ More › Reserve</b>. The tasting's page has a pull list to fetch them.</> },
-    ft.blind && { q: "Taste blind", a: <>Start a note with the blind button beside the wine search. Fill in your guesses, then reveal the wine later.</> },
+    ft.blind && { q: "Taste blind", a: <>Start a note with the blind button beside the wine search. Fill in your guesses, tapping Sure beside any you're confident of, then reveal the wine later. The tasting's page shows how you did, under Blind results.</> },
     ft.stocktake && { q: "Count my bottles", a: <>{go("stocktake", "Stocktake")}, under Settings › Tools: count box by box, then review the differences.</> },
     ft.groupBuys && { q: "Split a purchase with friends", a: <>In <b>＋ Add</b>, switch on <b>Group Buy</b> and say who gets how many. The Group Buys tab tracks what's owed and handed over.</> },
     { q: "Where is my data?", a: <>In a spreadsheet in your own OneDrive ({data.file.name}). Only you can see it, and you can open it in Excel too. This device also keeps a copy so the app opens without a connection.</> },

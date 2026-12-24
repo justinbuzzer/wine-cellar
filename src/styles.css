@@ -435,6 +435,7 @@ button.small { padding: 6px 12px; }
 
 .switch { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .switch input { flex: none; width: 18px; height: 18px; }
+.note-form .field .switch input { width: 18px; padding: 0; }
 
 .score-row { display: flex; align-items: center; gap: 10px; }
 .score-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 32px; }
@@ -1360,6 +1361,12 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .guess-fields { display: grid; gap: 8px; }
 .guess-fields .field { grid-template-columns: 4.4rem minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: center; }
 .guess-fields .field > :not(:first-child) { grid-column: 2; }
+.guess-fields .field:has(.tag-input) { align-items: start; }
+.guess-fields .field:has(.tag-input) > span:first-child { padding-top: 8px; }
+.guess-line { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
+.guess-line > :first-child { flex: 1; min-width: 0; }
+.guess-sure { flex: none; min-height: 40px; padding: 6px 12px; border-radius: 10px; font-size: 0.85rem; color: var(--muted); }
+.guess-sure.on { background: var(--badge-bg); border-color: var(--gold); color: var(--badge-ink); font-weight: 600; }
 .guess-result { display: grid; }
 .guess-row { display: grid; grid-template-columns: 4rem minmax(0, 1fr) minmax(0, 1fr) 2rem; gap: 6px; padding: 6px 0; border-top: 1px solid var(--border); align-items: baseline; }
 .guess-row.guess-head { border-top: none; padding-top: 0; }
@@ -1368,7 +1375,42 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .guess-mark.close { color: #d39b2a; }
 .guess-mark.wrong { color: #c0503f; }
 .guess-mark.none { color: var(--muted); }
+.guess-mark.sure { background: var(--badge-bg); border-radius: 6px; }
 .guess-total { margin: 6px 0 0; }
+
+/* A tasting's blind results */
+.bn { --hit: #2f7d48; --near: #8a5a00; --miss: #b03f30; }
+:root[data-theme="dark"] .bn { --hit: #7cc98c; --near: #e6b062; --miss: #ec8a78; }
+.bn h3 { margin: 14px 0 4px; font-size: 1rem; }
+.bn .bl-tiles { margin-bottom: 0; gap: 6px; }
+.bn .bl-tile { background: var(--chip); border: none; border-radius: 10px; padding: 8px 2px; align-content: start; }
+.bn .bl-tile b { font-size: 1.15rem; }
+.bn .bl-tile span { font-size: 0.75rem; }
+.bn .bl-tile small { font-size: 0.68rem; }
+.bn-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) repeat(4, 28px); gap: 3px; align-items: center; width: 100%; padding: 6px 0; border: none; border-top: 1px solid var(--border); border-radius: 0; background: none; color: inherit; text-align: left; font-weight: 400; }
+.bn-row.bn-head { border-top: none; padding: 0; font-size: 0.7rem; text-align: center; }
+.bn-wine { min-width: 0; margin: 0 4px; font-size: 0.88rem; line-height: 1.25; }
+.bn-wine > span { display: block; }
+.bn-wine .bn-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.bn-mark { justify-self: center; width: 28px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; }
+.bn-mark.sure, .bn-swatch { background: var(--badge-bg); box-shadow: inset 0 0 0 1px var(--gold); }
+.bn-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; }
+.bn-mark.right, .bn-said.right { color: var(--hit); }
+.bn-mark.near, .bn-said.near { color: var(--near); }
+.bn-mark.wrong, .bn-said.wrong { color: var(--miss); }
+.bn-mark.none, .bn-said.none { color: var(--muted); }
+.bn-detail { padding: 0 0 10px 30px; }
+.bn-detail > div { display: grid; grid-template-columns: 3.6rem minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+.bn-seen { display: block; font-size: 0.75rem; }
+.bn-key { display: flex; gap: 14px; margin: 8px 0; }
+.bn-calls { margin-top: 12px; }
+.bn-call { display: grid; gap: 1px; padding: 8px 0; border-top: 1px solid var(--border); }
+.bn-between { display: flex; justify-content: space-between; gap: 10px; }
+.bn-missed { padding: 8px 0; border-top: 1px solid var(--border); }
+.bn-missed:last-child { padding-bottom: 0; }
+.bn-clues { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 4px 8px; margin-top: 6px; }
+.bn-clues > span:not(:first-child), .bn-clue > span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.bn-clue { display: contents; }
 
 /* Blind tab */
 .bl-sub { margin: -4px 0 10px; }
@@ -1450,7 +1492,7 @@ main:has(.wine-bar) { padding-bottom: 76px; }
 .rs-sort { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 0 0 8px; float: right; }
 .rs-sort button { border: none; border-radius: 0; padding: 4px 10px; font-size: 0.82rem; background: var(--surface); }
 .rs-sort button.on { background: var(--chip); font-weight: 600; }
-.rs-sort + .card { clear: both; }
+.rs-sort + * { clear: both; }
 .pl-loc { font-size: 0.95rem; margin: 14px 0 4px; }
 .pl-group:first-child .pl-loc { margin-top: 0; }
 .pl-box { font-size: 0.88rem; color: var(--muted); margin: 8px 0 4px; }
@@ -1737,7 +1779,7 @@ button.primary .ic, .seg button.on .ic, .chip-btn.on .ic, .pill-count .ic, .ws-h
 .tasting-hint-wines { margin-top: 8px; }
 .tasting-hint-wine { display: flex; gap: 10px; align-items: center; padding: 8px 0; }
 .tasting-hint-name { min-width: 0; }
-.rs-note-row { margin: 12px 0 0; }
+.rs-note-row { margin: 12px 0; }
 .rs-note-row button { flex: 1; }
 
 /* A tasting's line-up as 3D bottles (Bottles3D.tsx): a dark cellar table in either theme. */

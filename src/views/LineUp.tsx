@@ -151,12 +151,10 @@ export function NotesActions({ t, results, wineById }: { t: Occasion; results: L
 
 /** A past tasting: how it went, and any bottles still held for it. */
 export function PastSummary({
-  t, results, best, setBest, onOpen, onFree, onMoveDate, busy,
+  t, results, onOpen, onFree, onMoveDate, busy,
 }: {
   t: Occasion;
   results: LineResult[];
-  best: boolean;
-  setBest: (b: boolean) => void;
   onOpen: () => void;
   onFree: () => void;
   onMoveDate: () => void;
@@ -169,7 +167,6 @@ export function PastSummary({
       <div className="rs-tiles">
         <div><b>{s.wines}</b><span className="muted small">{s.wines === 1 ? "wine" : "wines"}</span></div>
         <div><b>{s.avg ?? "–"}</b><span className="muted small">average score</span></div>
-        {s.guessed > 0 && <div><b>{s.right}/{s.guessed}</b><span className="muted small">guesses right</span></div>}
       </div>
       {t.held > 0 && (
         <div className="rs-left">
@@ -182,12 +179,6 @@ export function PastSummary({
             <button type="button" className="small" disabled={busy} onClick={onFree}>Free {t.held === 1 ? "it" : "them"}</button>
             <button type="button" className="small" disabled={busy} onClick={onMoveDate}>Move date</button>
           </div>
-        </div>
-      )}
-      {s.wines > 1 && (
-        <div className="rs-sort" role="radiogroup" aria-label="Order">
-          <button type="button" role="radio" aria-checked={best} className={best ? "on" : ""} onClick={() => setBest(true)}>Best first</button>
-          <button type="button" role="radio" aria-checked={!best} className={best ? "" : "on"} onClick={() => setBest(false)}>Pour order</button>
         </div>
       )}
     </>

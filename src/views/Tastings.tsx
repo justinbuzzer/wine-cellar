@@ -23,8 +23,9 @@ import { go, href } from "../router";
 import { placementOf, spotName } from "../spots";
 import { isNya } from "../stocktakemodel";
 import { describeError, useSyncInfo, useWorkbook } from "../store";
-import { bottles, Modal, TypeDot, useToast } from "../ui";
+import { bottles, Fold, Modal, TypeDot, useToast } from "../ui";
 import { TYPE_ORDER, typeLabel } from "../winelist";
+import BlindNight from "./BlindNight";
 import { NotesModes } from "./Notes";
 import { spotHref } from "./Storage";
 import { NoteButton, NotesActions, PastSummary, ScoreBox } from "./LineUp";
@@ -177,6 +178,9 @@ const same = (a: Draft, b: Draft) =>
   a.lines.every((l, i) => l.rowId === b.lines[i].rowId && l.bottles === b.lines[i].bottles) &&
   a.order.join() === b.order.join();
 
+/** Which of a tasting's cards you opened or closed, kept while the app is open (so coming back from a note finds them as they were). */
+const foldsOf = new Map<string, { wines?: boolean; blind?: boolean }>();
+
 let keyN = 0;
 const newKey = () => `rs-${Date.now()}-${keyN++}`;
 
@@ -206,6 +210,8 @@ function Editor({ id }: { id: string | null }) {
   /** The open line-up sheet: every bottle, or just one wine's row. */
   const [opening, setOpening] = useState<{ only?: string } | null>(null);
   const [best, setBest] = useState(true);
+  const [, redraw] = useState(0);
+  const folds = foldsOf.get(id ?? "") ?? {};
   const [dragKey, setDragKey] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const changed = !tasting || !same(draft, base);
@@ -278,6 +284,12 @@ function Editor({ id }: { id: string | null }) {
   const shown = byScore ? [...items].sort((a, b) => scoreOf(b) - scoreOf(a)) : items;
   const canDrag = !byScore && items.length > 1;
   const night = (tasting?.opened ?? 0) > 0;
+  const fold = (which: "wines" | "blind", open: boolean) => {
+    foldsOf.set(id ?? "", { ...folds, [which]: open });
+    redraw((n) => n + 1);
+  };
+  // The wines start open while a tasting is being planned or poured, and folded once it's past.
+  const winesOpen = folds.wines ?? !past;
   const tastingHref = (path: string) => `${path}/${encodeURIComponent(tasting?.id ?? "")}`;
 
   // Pouring order: press a wine's handle and drag it (see the effect above).
@@ -625,8 +637,6 @@ function Editor({ id }: { id: string | null }) {
             <PastSummary
               t={tasting}
               results={results}
-              best={best}
-              setBest={setBest}
               busy={busy}
               onOpen={() => setOpening({})}
               onFree={() => void freeLeft()}
@@ -636,17 +646,24 @@ function Editor({ id }: { id: string | null }) {
         </>
       )}
 
-      <section className="card" ref={listRef}>
-        {items.length === 0 && <p className="muted">No wines yet.</p>}
-        {shown.map((it) => (it.kind === "line" ? line(it.l) : glassLine(it.r)))}
-        {!past && (ft.reserving || draft.lines.length > 0) && <button type="button" className="primary rs-add" onClick={() => setAdding(true)}>+ Add wines</button>}
-        {tasting && !changed && (
-          <div className="rs-actions rs-note-row">
-            <button type="button" onClick={() => go(tastingHref("note/new/at"))}><Icon name="pen" /> Note</button>
-            {ft.blind && <button type="button" onClick={() => go(`${tastingHref("note/new/at")}/blind`)}><Icon name="blind" /> Blind note</button>}
+      <Fold title="Wines" summary={items.length ? plural(items.length, "wine") : "None yet"} open={winesOpen} onToggle={() => fold("wines", !winesOpen)}>
+        {past && poured > 1 && (
+          <div className="rs-sort" role="radiogroup" aria-label="Order">
+            <button type="button" role="radio" aria-checked={best} className={best ? "on" : ""} onClick={() => setBest(true)}>Best first</button>
+            <button type="button" role="radio" aria-checked={!best} className={best ? "" : "on"} onClick={() => setBest(false)}>Pour order</button>
           </div>
         )}
-      </section>
+        {items.length === 0 && <p className="muted">No wines yet.</p>}
+        <div ref={listRef}>{shown.map((it) => (it.kind === "line" ? line(it.l) : glassLine(it.r)))}</div>
+        {!past && (ft.reserving || draft.lines.length > 0) && <button type="button" className="primary rs-add" onClick={() => setAdding(true)}>+ Add wines</button>}
+      </Fold>
+      {tasting && <BlindNight results={results} open={!!folds.blind} onToggle={() => fold("blind", !folds.blind)} />}
+      {tasting && !changed && (
+        <div className="rs-actions rs-note-row">
+          <button type="button" onClick={() => go(tastingHref("note/new/at"))}><Icon name="pen" /> Note</button>
+          {ft.blind && <button type="button" onClick={() => go(`${tastingHref("note/new/at")}/blind`)}><Icon name="blind" /> Blind note</button>}
+        </div>
+      )}
 
       {opening && tasting && <OpenLineUp t={tasting} only={opening.only} onClose={() => setOpening(null)} />}
 

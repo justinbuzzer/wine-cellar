@@ -1,6 +1,7 @@
 // Tasting-note form state and its conversion to and from spreadsheet rows.
 // Shared by the note form and the line-up reveal (which fills drafts).
 
+import { GUESS_LABELS, sureOf, type GuessLabel } from "./blindmodel";
 import { type Cell, type Tasting, type Wine } from "./data";
 import { composeNote, DEFAULT_SCORE, excelSerial, joinColour, parseNote, showsTannin, splitColour, splitTerms, todayIso } from "./notesmodel";
 // ---- form state ----------------------------------------------------------------
@@ -46,6 +47,8 @@ export interface NoteState {
   guessCountry: string;
   guessRegion: string;
   guessVintage: string;
+  /** The guesses you were sure of. */
+  guessSure: GuessLabel[];
   /** The tasting it belongs to (its ID), or "". */
   occasionId: string;
   /** Its place in that tasting's pouring order, kept as the note is edited or finished. */
@@ -61,7 +64,7 @@ export const EMPTY: NoteState = {
   palateIntensity: "", dryness: "", acid: "", tannin: "", tanninTags: [], body: "", finish: "",
   score: null, quality: "", ageing: "", noteFree: "",
   date: todayIso(), year: "", source: "", vessel: "", viticulture: "",
-  blind: false, guessGrapes: [], guessCountry: "", guessRegion: "", guessVintage: "",
+  blind: false, guessGrapes: [], guessCountry: "", guessRegion: "", guessVintage: "", guessSure: [],
   occasionId: "", pour: null,
 };
 
@@ -94,9 +97,15 @@ export function fromTasting(t: Tasting): NoteState {
     date: s(t.dateTasted), year: s(t.yearTasted), source: s(t.source),
     vessel: s(t.vessel), viticulture: s(t.viticulture),
     blind: t.blind, guessGrapes: splitTerms(t.guess?.grape), guessCountry: s(t.guess?.country),
-    guessRegion: s(t.guess?.region), guessVintage: s(t.guess?.vintage),
+    guessRegion: s(t.guess?.region), guessVintage: s(t.guess?.vintage), guessSure: sureOf(t.guess?.sure),
     occasionId: s(t.occasionId), pour: t.pour ?? null,
   };
+}
+
+/** The guesses you were sure of (one cleared since doesn't count). */
+export function sureGuesses(f: NoteState): GuessLabel[] {
+  const said = { Grape: f.guessGrapes.join(""), Country: f.guessCountry, Region: f.guessRegion, Vintage: f.guessVintage };
+  return GUESS_LABELS.filter((l) => f.guessSure.includes(l) && said[l].trim());
 }
 
 /** Spreadsheet values for the Tasted table. */
@@ -141,6 +150,7 @@ export function toCells(f: NoteState): Record<string, Cell> {
     "Guess Country": f.guessCountry.trim(),
     "Guess Region": f.guessRegion.trim(),
     "Guess Vintage": /^nv$/i.test(f.guessVintage.trim()) ? "NV" : f.guessVintage.trim(),
+    "Guess Sure": f.blind ? sureGuesses(f).join(", ") : "",
     // The tasting it was written at (blank if none).
     Tasting: f.occasionId,
     Pour: f.occasionId ? f.pour ?? "" : "",

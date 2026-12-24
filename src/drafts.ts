@@ -7,16 +7,16 @@ import { headersOf, LINK_COLUMNS, ORDER_COLUMNS, TASTING_COLUMNS, recordFrom, to
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
 import { appendLog, appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { ensureColumns, fillsAny, locateById, setCells } from "./tableops";
-import { BLIND_COLUMNS } from "./blindmodel";
+import { BLIND_COLUMNS, SURE_COLUMNS } from "./blindmodel";
 import { linkCells, type PourSet } from "./notes";
 
 const NOTE_COLUMNS = TASTING_COLUMNS.filter((c) => c !== "TastingID" && c !== "Age Tasted");
 
-export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS, ...LINK_COLUMNS, ...ORDER_COLUMNS] as const;
+export const DRAFT_COLUMNS = ["DraftID", "Saved", ...NOTE_COLUMNS, ...BLIND_COLUMNS, ...SURE_COLUMNS, ...LINK_COLUMNS, ...ORDER_COLUMNS] as const;
 
 /** Blind, tasting-link and pour-order columns these cells fill (added to the Drafts table the first time). */
 function extras(cells: Record<string, Cell>): string[] {
-  return [BLIND_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
+  return [BLIND_COLUMNS, SURE_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
 }
 
 const SPEC: LogSpec = {
@@ -70,7 +70,7 @@ export function readDrafts(wb: Workbook): Promise<TableSnapshot | null> {
 function draftCells(fields: Record<string, Cell>): Record<string, Cell> {
   const out: Record<string, Cell> = { Saved: nowSerial() };
   for (const c of NOTE_COLUMNS) out[c] = fields[c] ?? "";
-  for (const c of BLIND_COLUMNS) out[c] = fields[c] ?? "";
+  for (const c of [...BLIND_COLUMNS, ...SURE_COLUMNS]) out[c] = fields[c] ?? "";
   for (const c of LINK_COLUMNS) out[c] = fields[c] ?? "";
   for (const c of ORDER_COLUMNS) out[c] = fields[c] ?? "";
   return out;

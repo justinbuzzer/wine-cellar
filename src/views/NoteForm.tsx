@@ -9,6 +9,7 @@ import { describeError, useWorkbook } from "../store";
 import { ChipGroup, EditBar, metaLine, TagInput, TypeDot, typeName, useToast } from "../ui";
 import { labelReaderOn, type LabelResult } from "../label";
 import { isBlindName, nextBlindNumber, revealNote } from "../reveal";
+import type { GuessLabel } from "../blindmodel";
 import GuessResult from "./GuessResult";
 import LabelFill, { type LabelApply } from "./LabelFill";
 import { appellationsOf } from "../appellations";
@@ -224,6 +225,15 @@ export default function NoteForm({
     const t = q.trim().toLowerCase();
     const skip = new Set(ex.map((e) => e.toLowerCase()));
     return guessLists.grapes.filter((g) => !skip.has(g.toLowerCase()) && (!t || g.toLowerCase().includes(t))).slice(0, t ? 10 : 12);
+  };
+  /** "Sure" beside a guess: one tap, once there's something guessed. */
+  const sure = (label: GuessLabel, said: boolean) => {
+    const on = said && f.guessSure.includes(label);
+    return (
+      <button type="button" className={`guess-sure${on ? " on" : ""}`} aria-pressed={on} aria-label={`Sure of the ${label.toLowerCase()}`} disabled={!said} onClick={() => setF((p) => ({ ...p, guessSure: on ? p.guessSure.filter((l) => l !== label) : [...p.guessSure.filter((l) => l !== label), label] }))}>
+        Sure
+      </button>
+    );
   };
   const sources = useMemo(
     () => [...new Set(data.tastings.map((t) => t.source).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b)),
@@ -587,17 +597,20 @@ export default function NoteForm({
           <Section title="Your guess">
             {f.producer || f.wineId ? (
               <GuessResult
-                guess={{ grape: f.guessGrapes.join(", "), country: f.guessCountry, region: f.guessRegion, vintage: f.guessVintage }}
+                guess={{ grape: f.guessGrapes.join(", "), country: f.guessCountry, region: f.guessRegion, vintage: f.guessVintage, sure: f.guessSure.join(", ") }}
                 wine={{ varietal: f.varietal, country: f.country, region: f.region, location: f.location, vintage: f.vintage }}
               />
             ) : (
               <div className="guess-fields">
                 <Label text="Grape">
-                  <TagInput label="Grape guess" tags={f.guessGrapes} onChange={(t) => set("guessGrapes", t)} placeholder="e.g. Pinot Noir" suggestions={grapeSuggestions} />
+                  <div className="guess-line">
+                    <TagInput label="Grape guess" tags={f.guessGrapes} onChange={(t) => set("guessGrapes", t)} placeholder="e.g. Pinot Noir" suggestions={grapeSuggestions} />
+                    {sure("Grape", f.guessGrapes.length > 0)}
+                  </div>
                 </Label>
-                <Label text="Country"><input value={f.guessCountry} onChange={text("guessCountry")} list="dl-guess-country" autoComplete="off" /></Label>
-                <Label text="Region"><input value={f.guessRegion} onChange={text("guessRegion")} list="dl-guess-region" autoComplete="off" placeholder="Region or appellation" /></Label>
-                <Label text="Vintage"><input value={f.guessVintage} onChange={text("guessVintage")} inputMode="numeric" placeholder="e.g. 2018 or NV" /></Label>
+                <Label text="Country"><div className="guess-line"><input value={f.guessCountry} onChange={text("guessCountry")} list="dl-guess-country" autoComplete="off" />{sure("Country", !!f.guessCountry.trim())}</div></Label>
+                <Label text="Region"><div className="guess-line"><input value={f.guessRegion} onChange={text("guessRegion")} list="dl-guess-region" autoComplete="off" placeholder="Region or appellation" />{sure("Region", !!f.guessRegion.trim())}</div></Label>
+                <Label text="Vintage"><div className="guess-line"><input value={f.guessVintage} onChange={text("guessVintage")} inputMode="numeric" placeholder="e.g. 2018 or NV" />{sure("Vintage", !!f.guessVintage.trim())}</div></Label>
                 <datalist id="dl-guess-country">{guessLists.countries.map((c) => <option key={c} value={c} />)}</datalist>
                 <datalist id="dl-guess-region">{guessLists.regions.map((c) => <option key={c} value={c} />)}</datalist>
               </div>

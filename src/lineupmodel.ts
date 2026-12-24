@@ -6,7 +6,7 @@ import { shortName, type Tasting, type Wine } from "./data";
 import type { Draft } from "./drafts";
 import type { Opening } from "./historymodel";
 import type { Location } from "./locations";
-import { scoreGuess, hasGuess } from "./blindmodel";
+import { scoreGuess, hasGuess, isHit } from "./blindmodel";
 import { sourceKey, sourcesOf, spotName, type Source } from "./spots";
 import { localToday, reservations, type Occasion, type RsRow } from "./reservemodel";
 import { blindOrder, isBlind } from "./reveal";
@@ -216,7 +216,7 @@ export interface TastingSummary {
   avg: number | null;
   /** Highest score, or null. */
   best: number | null;
-  /** Blind guesses marked right, and guesses that could be marked. */
+  /** Blind guesses that were right (a vintage one year off too), and guesses that could be marked. */
   right: number;
   guessed: number;
 }
@@ -232,7 +232,7 @@ export function summarise(results: LineResult[]): TastingSummary {
     for (const g of scoreGuess(n.guess!, n)) {
       if (g.mark === "none") continue;
       guessed++;
-      if (g.mark === "right") right++;
+      if (isHit(g.mark)) right++;
     }
   }
   return {

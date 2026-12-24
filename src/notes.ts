@@ -7,7 +7,7 @@ import { withSession, type Workbook } from "./graph";
 import { AGE_FORMULA } from "./notesmodel";
 import { appendRow, ensureColumns, fillsAny, locateById, nextId, setCells, type Located } from "./tableops";
 import type { TableSnapshot } from "./graph";
-import { BLIND_COLUMNS } from "./blindmodel";
+import { BLIND_COLUMNS, SURE_COLUMNS } from "./blindmodel";
 
 const TABLE = config.tables.tastings;
 
@@ -21,7 +21,7 @@ function withAge(rec: Record<string, Cell>): Record<string, Cell> {
 
 /** Blind, tasting-link and pour-order columns these cells fill (added to the table the first time). */
 export function extraColumns(cells: Record<string, Cell>): string[] {
-  return [BLIND_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
+  return [BLIND_COLUMNS, SURE_COLUMNS, LINK_COLUMNS, ORDER_COLUMNS].flatMap((cs) => (fillsAny(cells, cs) ? [...cs] : []));
 }
 
 async function withExtras(wb: Workbook, snap: TableSnapshot, cells: Record<string, Cell>): Promise<TableSnapshot> {

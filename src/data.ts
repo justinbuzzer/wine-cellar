@@ -279,6 +279,7 @@ export function toTasting(r: Record<string, Cell>): Tasting {
       country: str(r["Guess Country"] ?? null),
       region: str(r["Guess Region"] ?? null),
       vintage: str(r["Guess Vintage"] ?? null),
+      sure: str(r["Guess Sure"] ?? null),
     },
     occasionId: str(r["Tasting"] ?? null),
     pour: num(r["Pour"] ?? null),
