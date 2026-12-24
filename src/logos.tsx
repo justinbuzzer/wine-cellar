@@ -11,7 +11,7 @@ import { msal } from "./auth";
 import { config } from "./config";
 import { deleteFile, listFolder, renameFile, uploadFile, type FolderFile } from "./graph";
 import { forgetLogo, loadLogos, saveLogo } from "./offline";
-import { logoFileName, logoKeyFromFileName, producerKey } from "./producers";
+import { closestNames, logoFileName, logoKeyFromFileName, producerKey } from "./producers";
 import { fetchShared, listShared, shareLogo, sharedLibraryOn, unshareLogo, type SharedEntry } from "./sharedlogos";
 import { describeError, useWorkbook } from "./store";
 import { Modal, useToast } from "./ui";
@@ -23,7 +23,6 @@ import {
   renderCrop,
   suggestCrop,
   type LoadedImage,
-  type PreparedImage,
   type View,
 } from "./logocrop";
 
@@ -46,10 +45,12 @@ interface Logos {
   get(producer: string | null | undefined): LogoFile | undefined;
   /** Every picture in your folder (including ones that match no producer). Not the shared library's. */
   files: LogoFile[];
-  upload(producer: string, image: PreparedImage): Promise<void>;
+  upload(producer: string, image: { blob: Blob; ext: string }): Promise<void>;
   remove(producer: string): Promise<void>;
   /** Re-labels a picture (e.g. after a producer was renamed in Excel). */
   assign(file: LogoFile, producer: string): Promise<void>;
+  /** Uses a picture you have for this producer: re-labelled, or copied if the producer it's named after still has wines or notes. */
+  reuse(file: LogoFile, producer: string): Promise<void>;
   deleteFile(file: LogoFile): Promise<void>;
 }
 
@@ -311,6 +312,12 @@ export function LogoProvider({ children }: { children: ReactNode }) {
       if (blob && file.src.startsWith("blob:")) await saveLogo(prefix, { id: file.id, name: renamed.name, eTag: renamed.eTag, blob });
       if (blob) share(key, blob, renamed.name);
     },
+
+    async reuse(file, producer) {
+      if (!wanted.has(file.key)) return value.assign(file, producer);
+      const blob = await fetch(file.src).then((r) => r.blob());
+      await value.upload(producer, { blob, ext: extOf(file.name) });
+    },
   };
 
   return <LogoContext.Provider value={value}>{children}</LogoContext.Provider>;
@@ -347,6 +354,42 @@ export function ProducerLogo({ producer, size = "card", type }: { producer: stri
 }
 
 // ---- Adding / changing a logo -----------------------------------------------
+
+/** A picture's name without its file ending, as you'd say it. */
+const pictureName = (f: LogoFile) => f.name.replace(/\.[^.]+$/, "");
+
+/** Pick from a long list by name, with the names closest to `near` first. */
+export function NamePicker<T>({ label, near, list, nameOf, idOf, disabled, onPick }: {
+  label: string;
+  near: string;
+  list: T[];
+  nameOf: (x: T) => string;
+  idOf: (x: T) => string;
+  disabled?: boolean;
+  onPick: (x: T) => void;
+}) {
+  const close = useMemo(() => closestNames(near, list, nameOf), [near, list, nameOf]);
+  const all = useMemo(() => [...list].sort((a, b) => nameOf(a).localeCompare(nameOf(b))), [list, nameOf]);
+  const options = (xs: T[]) => xs.map((x) => <option key={idOf(x)} value={idOf(x)}>{nameOf(x)}</option>);
+  return (
+    <select
+      className="name-picker"
+      disabled={disabled}
+      value=""
+      aria-label={label}
+      onChange={(e) => {
+        const x = list.find((y) => idOf(y) === e.target.value);
+        if (x) onPick(x);
+      }}
+    >
+      <option value="">{label}</option>
+      {close.length > 0 && <optgroup label="Similar names">{options(close)}</optgroup>}
+      {close.length > 0 ? <optgroup label="All">{options(all.filter((x) => !close.includes(x)))}</optgroup> : options(all)}
+    </select>
+  );
+}
+
+const fileId = (f: LogoFile) => f.id;
 
 export function LogoDialog({ producer, onClose }: { producer: string; onClose: () => void }) {
   const logos = useLogos();
@@ -478,6 +521,17 @@ export function LogoDialog({ producer, onClose }: { producer: string; onClose: (
               </button>
               {current && <button onClick={() => void adjust()}>Adjust crop</button>}
             </>
+          )}
+          {(!current || current.shared) && !picked && logos.files.length > 0 && (
+            <NamePicker
+              label="Use a logo you have…"
+              near={producer}
+              list={logos.files}
+              nameOf={pictureName}
+              idOf={fileId}
+              disabled={busy}
+              onPick={(f) => void run(() => logos.reuse(f, producer), `Logo now used for ${producer}.`)}
+            />
           )}
           {current && !current.shared && !picked && (
             <button className="link" onClick={() => setConfirmRemove(true)}>Remove logo</button>

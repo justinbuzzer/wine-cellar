@@ -86,3 +86,46 @@ export function similarProducers(groups: Producer[]): [Producer, Producer][] {
   }
   return out.sort((x, y) => x[0].name.localeCompare(y[0].name));
 }
+
+/** Words that don't tell producers apart ("Domaine", "et Fils"…). */
+const COMMON = new Set(
+  "domaine domaines dom chateau maison weingut bodega bodegas tenuta cantina cantine azienda agricola cave caves clos winery vineyard vineyards estate vintners champagne pere fils et and the de du des di da del della la le les l d y e von van".split(" "),
+);
+
+function nameWords(name: string): string[] {
+  const all = name.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const own = all.filter((w) => !COMMON.has(w));
+  return own.length ? own : all;
+}
+
+/** The same word, give or take a slip of the pen (a letter or two in longer words). */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const slips = Math.min(a.length, b.length) >= 7 ? 2 : Math.min(a.length, b.length) >= 4 ? 1 : 0;
+  if (Math.abs(a.length - b.length) > slips) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] <= slips;
+}
+
+/**
+ * The ones whose names are closest to `name`, best first: at least half their words
+ * in common, e.g. "Chateau Climens" for "Climens". Only for putting likely ones first in a list.
+ */
+export function closestNames<T>(name: string, list: T[], nameOf: (x: T) => string, max = 5): T[] {
+  const words = nameWords(name);
+  return list
+    .map((x) => {
+      const theirs = nameWords(nameOf(x));
+      const hits = words.filter((w) => theirs.some((t) => sameWord(w, t))).length;
+      return { x, score: (2 * hits) / (words.length + theirs.length || 1) };
+    })
+    .filter((s) => s.score >= 0.5)
+    .sort((a, b) => b.score - a.score || nameOf(a.x).localeCompare(nameOf(b.x)))
+    .slice(0, max)
+    .map((s) => s.x);
+}

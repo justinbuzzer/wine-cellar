@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { config } from "../config";
-import { LogoDialog, ProducerLogo, useLogos, type LogoFile } from "../logos";
+import { LogoDialog, NamePicker, ProducerLogo, useLogos, type LogoFile } from "../logos";
 import { producerGroups, similarProducers, type Producer } from "../producers";
 import { href } from "../router";
 import { describeError, useWorkbook } from "../store";
@@ -9,6 +9,8 @@ import { ClearReview, useClearable, type Clearable } from "./LogoClear";
 
 const MISSING = "Missing logo";
 const ALL = "All producers";
+/** Rows shown before "Show all": the list can run past a thousand. */
+const FIRST = 50;
 
 export default function Producers() {
   const { data } = useWorkbook();
@@ -17,6 +19,7 @@ export default function Producers() {
   const similar = useMemo(() => similarProducers(groups), [groups]);
   const [show, setShow] = useState(MISSING);
   const [q, setQ] = useState("");
+  const [whole, setWhole] = useState(false);
   const [editing, setEditing] = useState<Producer | null>(null);
   const [reviewing, setReviewing] = useState<Clearable[] | null>(null);
   const names = useMemo(() => new Map(groups.map((g) => [g.key, g.name])), [groups]);
@@ -35,6 +38,7 @@ export default function Producers() {
   return (
     <>
       <a className="back" href={href("overview")}>← Overview</a>
+      {unused.length > 0 && <UnusedLogos files={unused} groups={groups} />}
       <section className="card">
         <h2>Producer logos</h2>
         <p>
@@ -65,7 +69,7 @@ export default function Producers() {
           <p className="muted">{show === MISSING && !query ? "Every producer has a logo." : "No producers match."}</p>
         ) : (
           <ul className="producer-list">
-            {list.map((g) => (
+            {(whole ? list : list.slice(0, FIRST)).map((g) => (
               <li key={g.key}>
                 <button className="producer-row" onClick={() => setEditing(g)}>
                   <ProducerLogo producer={g.name} size="row" />
@@ -82,6 +86,9 @@ export default function Producers() {
               </li>
             ))}
           </ul>
+        )}
+        {!whole && list.length > FIRST && (
+          <button type="button" className="producer-more" onClick={() => setWhole(true)}>Show all {list.length}</button>
         )}
       </section>
 
@@ -103,8 +110,6 @@ export default function Producers() {
         </section>
       )}
 
-      {unused.length > 0 && <UnusedLogos files={unused} groups={groups} />}
-
       {editing && <LogoDialog producer={editing.name} onClose={() => setEditing(null)} />}
       {reviewing && <ClearReview items={reviewing} onClose={() => setReviewing(null)} />}
     </>
@@ -115,12 +120,15 @@ export default function Producers() {
 const uses = (g: Producer) =>
   g.wines.length ? `${g.wines.length} wine${g.wines.length === 1 ? "" : "s"}` : `${g.notes} note${g.notes === 1 ? "" : "s"}`;
 
+const groupName = (g: Producer) => g.name;
+const groupKey = (g: Producer) => g.key;
+
 /** Pictures in the folder that no producer uses, e.g. after renaming a producer in Excel. */
 function UnusedLogos({ files, groups }: { files: LogoFile[]; groups: Producer[] }) {
   const logos = useLogos();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const without = groups.filter((g) => !logos.get(g.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const without = useMemo(() => groups.filter((g) => !logos.get(g.name)), [groups, logos]);
 
   const run = async (id: string, fn: () => Promise<void>, done: string) => {
     setBusy(id);
@@ -149,20 +157,15 @@ function UnusedLogos({ files, groups }: { files: LogoFile[]; groups: Producer[] 
             </span>
             <span className="producer-text">
               <strong>{f.name}</strong>
-              <select
+              <NamePicker
+                label="Use for…"
+                near={f.name.replace(/\.[^.]+$/, "")}
+                list={without}
+                nameOf={groupName}
+                idOf={groupKey}
                 disabled={busy === f.id}
-                value=""
-                aria-label={`Use ${f.name} for`}
-                onChange={(e) => {
-                  const g = without.find((x) => x.key === e.target.value);
-                  if (g) void run(f.id, () => logos.assign(f, g.name), `Logo now used for ${g.name}.`);
-                }}
-              >
-                <option value="">Use for…</option>
-                {without.map((g) => (
-                  <option key={g.key} value={g.key}>{g.name}</option>
-                ))}
-              </select>
+                onPick={(g) => void run(f.id, () => logos.assign(f, g.name), `Logo now used for ${g.name}.`)}
+              />
             </span>
             <button
               className="link"

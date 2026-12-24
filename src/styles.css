@@ -1068,7 +1068,10 @@ button.col-tip { cursor: pointer; }
 .producer-action { color: var(--accent); font-size: 0.9rem; white-space: nowrap; }
 .unused-logo { display: flex; align-items: center; gap: 12px; padding: 8px 2px; }
 .unused-logo strong { overflow-wrap: anywhere; }
-.unused-logo select { max-width: 100%; margin-top: 4px; }
+.name-picker { max-width: 100%; min-height: 40px; padding: 6px 10px; font: inherit; color: inherit; background: var(--chip); border: 1px solid var(--border); border-radius: 10px; text-overflow: ellipsis; }
+.name-picker option, .name-picker optgroup { background: var(--surface); color: var(--text); }
+.unused-logo .name-picker { margin-top: 4px; }
+.producer-more { margin-top: 12px; width: 100%; }
 
 @media print {
   /* No page margins: browsers only print their own header (page title, date and time) and footer
