@@ -13,6 +13,7 @@ import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, TypeDot, useToast } from "../ui";
 import { buildList } from "../winelist";
 import { presetAsking } from "./SellForm";
+import FindBottles from "./FindBottles";
 import { useHeld } from "./Tastings";
 import type { Held } from "../reservemodel";
 
@@ -68,12 +69,12 @@ function usePrefs(): [Prefs, (p: Partial<Prefs>) => void] {
 
 // ---- routes -------------------------------------------------------------------------
 
-/** #/forsale (the lists), #/forsale/new[/ids], #/forsale/<id>, #/forsale/<id>/add/<ids>. */
+/** #/forsale (the lists), #/forsale/new[/ids], #/forsale/<id>[/find], #/forsale/<id>/add/<ids>. */
 export default function SaleLists({ arg, sub, subArg }: { arg?: string; sub?: string; subArg?: string }) {
   if (!arg) return <Index />;
   const ids = (s?: string) => (s ?? "").split(",").filter(Boolean);
   if (arg === "new") return <Editor id={null} addIds={ids(sub)} />;
-  return <Editor id={decodeURIComponent(arg)} addIds={sub === "add" ? ids(subArg) : []} />;
+  return <Editor id={decodeURIComponent(arg)} addIds={sub === "add" ? ids(subArg) : []} find={sub === "find"} />;
 }
 
 /** Cellar list / Sale lists, at the top of the Wine list tab (tastings are on the Notes tab). */
@@ -204,7 +205,7 @@ const same = (a: Draft, b: Draft) =>
 let keyN = 0;
 const newKey = () => `sl-${Date.now()}-${keyN++}`;
 
-function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
+function Editor({ id, addIds, find = false }: { id: string | null; addIds: string[]; find?: boolean }) {
   const { data, putSaleLists } = useWorkbook();
   const toast = useToast();
   const wineById = useWineById();
@@ -229,9 +230,14 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
     }
     return d;
   });
-  const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const [mode, setMode] = useState<"edit" | "find" | "preview">(find ? "find" : "edit");
   const [busy, setBusy] = useState(false);
   const changed = !list || !same(draft, base);
+  /** Find has its own address, so a reload (at the wine store, say) comes back to it. Set without leaving the page: edits are kept. */
+  function show(m: typeof mode) {
+    setMode(m);
+    if (list) window.history.replaceState(null, "", href(`forsale/${encodeURIComponent(list.id)}${m === "find" ? "/find" : ""}`));
+  }
 
   if (id && !list && !busy) {
     return (
@@ -334,13 +340,18 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
       <a className="back" href={href("forsale")}>← Sale lists</a>
       <div className="sl-top">
         <div className="seg sl-mode" role="group" aria-label="View">
-          <button className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>Edit</button>
-          <button className={mode === "preview" ? "on" : ""} onClick={() => setMode("preview")}>Preview</button>
+          <button className={mode === "edit" ? "on" : ""} onClick={() => show("edit")}>Edit</button>
+          <button className={mode === "find" ? "on" : ""} onClick={() => show("find")}>Find</button>
+          <button className={mode === "preview" ? "on" : ""} onClick={() => show("preview")}>Preview</button>
         </div>
         <button className="primary small" disabled={t.bottles === 0} onClick={() => window.print()}>🖨️ PDF</button>
       </div>
 
-      {mode === "edit" ? (
+      {mode === "find" ? (
+        <div className="sl-editor">
+          <FindBottles id={id} title={listTitle({ name: draft.name.trim() })} needs={lines.flatMap((x) => (x.w && x.n > 0 ? [{ wine: x.w, bottles: x.n }] : []))} />
+        </div>
+      ) : mode === "edit" ? (
         <div className="sl-editor">
           <section className="card note-section">
             <label className="field">
@@ -439,7 +450,7 @@ function Editor({ id, addIds }: { id: string | null; addIds: string[] }) {
         </section>
       )}
 
-      <Sheet draft={draft} prefs={prefs} wineById={wineById} held={held} hidden={mode === "edit"} />
+      <Sheet draft={draft} prefs={prefs} wineById={wineById} held={held} hidden={mode !== "preview"} />
 
       {changed && (
         <div className="save-bar">

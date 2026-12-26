@@ -28,7 +28,7 @@ export default function Help() {
     { q: "Set up my boxes or racks", a: <>{go("settings/storage", "Settings › Storage")}: say how many boxes or racks you have, and they appear on the map.</> },
     { q: "Rename a place, or change the currency", a: <>{go("settings/cellar", "Settings › Your cellar › Places and currency")}.</> },
     { q: "Turn on selling, blind tastings and more", a: <>{go("settings/cellar", "Settings › Your cellar › Features")}. Each switch shows or hides that part of the app.</> },
-    ft.selling && { q: "Sell bottles", a: <>On the wine's page tap <b>Sell</b>, or tap the coin at the top of the Cellar. Sale lists are under Wine list › Sale lists.</> },
+    ft.selling && { q: "Sell bottles", a: <>On the wine's page tap <b>Sell</b>, or tap the coin at the top of the Cellar. Sale lists are under Wine list › Sale lists; <b>Find</b> on a list shows which boxes its bottles are in.</> },
     ft.reserving && { q: "Hold bottles for a tasting", a: <>On the wine's page, tap <b>⋯ More › Reserve</b>. The tasting's page has a pull list to fetch them.</> },
     ft.blind && { q: "Taste blind", a: <>Start a note with the blind button beside the wine search. Fill in your guesses, tapping Sure beside any you're confident of, then reveal the wine later. The tasting's page shows how you did, under Blind results.</> },
     ft.stocktake && { q: "Count my bottles", a: <>{go("stocktake", "Stocktake")}, under Settings › Tools: count box by box, then review the differences.</> },

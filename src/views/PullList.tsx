@@ -6,12 +6,12 @@
 import { isActive, placeName } from "../locations";
 import { Icon } from "../icons";
 import { useMemo, useState } from "react";
-import { shortName, type Wine } from "../data";
+import { shortName } from "../data";
 import { moveBottles, type Move } from "../inventory";
-import { pullKey, pullList, pullText, type PullGroup } from "../lineupmodel";
+import { pullKey, pullList, pullText, type PullGroup, type PullItem } from "../lineupmodel";
 import { tastingDay, tastingTitle, type Occasion } from "../reservemodel";
 import { href } from "../router";
-import { boxColour, sourceKey, spotName } from "../spots";
+import { boxColour, sourceKey, spotName, type Source } from "../spots";
 import BoxMap from "./BoxMap";
 import type { Location } from "../locations";
 import { describeError, useWorkbook } from "../store";
@@ -44,22 +44,67 @@ function savePull(id: string, s: PullState): void {
   }
 }
 
+/** The ticks and picked places for a pull list or sale list, kept on this device (an unsaved list's aren't). */
+export function usePull(id: string | null): [PullState, (s: PullState) => void] {
+  const [state, setState] = useState<PullState>(() => (id ? loadPull(id) : { ticks: [], picks: {} }));
+  return [
+    state,
+    (s) => {
+      setState(s);
+      if (id) savePull(id, s);
+    },
+  ];
+}
+
+/** One wine to fetch: tap to tick it, or take it from another place instead. No `onToggle`: just listed. */
+export function PullRow({ item: i, on, onToggle, others, onTake }: {
+  item: PullItem;
+  on?: boolean;
+  onToggle?: () => void;
+  others?: Source[];
+  onTake?: (s: Source) => void;
+}) {
+  const w = i.wine;
+  const title = (
+    <span>
+      <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage ?? ""}</span>
+    </span>
+  );
+  return (
+    <div className="pl-row">
+      {onToggle ? (
+        <button type="button" className={`rs-pick pl-item${on ? " on" : ""}`} aria-pressed={!!on} onClick={onToggle}>
+          <span className={`rs-check${on ? " on" : ""}`} aria-hidden>{on ? "✓" : ""}</span>
+          <span className="rs-pick-text">{title}</span>
+          <span className="pl-n">×{i.n}</span>
+        </button>
+      ) : (
+        <span className="pl-item muted">
+          {title}
+          <span className="pl-n">×{i.n}</span>
+        </span>
+      )}
+      {onTake && others?.map((s) => (
+        <button key={sourceKey(s)} type="button" className="link small pl-other" title="Take it from there instead" onClick={() => onTake(s)}>
+          or {placeName(s.loc)} · {spotName(s.spot)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const groupName = (g: PullGroup) => (g.spot === null ? "Not placed" : <><Icon name={g.loc === "Home" ? "home" : "box"} /> {spotName(g.spot)}</>);
 
 export default function PullList({ t }: { t: Occasion }) {
   const { data, putWine } = useWorkbook();
   const toast = useToast();
-  const [state, setState] = useState<PullState>(() => loadPull(t.id));
+  const [state, update] = usePull(t.id);
   const [busy, setBusy] = useState(false);
   const wineById = useMemo(() => new Map(data.wines.map((w) => [w.wineId ?? "", w])), [data.wines]);
   const groups = useMemo(() => pullList(t, wineById, state.picks), [t, wineById, state.picks]);
   // Boxes numbered in the list's order, so the map and the list match.
   const placed = groups.filter((g) => g.loc !== "nya" && g.spot !== null).map((g, i) => ({ g, n: i + 1 }));
   const numberOf = new Map(placed.map((p) => [p.g, p.n] as const));
-  const update = (s: PullState) => {
-    setState(s);
-    savePull(t.id, s);
-  };
   const ticked = new Set(state.ticks);
   const items = groups.filter((g) => g.loc !== "nya").flatMap((g) => g.items);
   const done = items.filter((i) => ticked.has(i.key)).reduce((s, i) => s + i.n, 0);
@@ -108,7 +153,7 @@ export default function PullList({ t }: { t: Occasion }) {
   }
 
   async function copy() {
-    const text = pullText(t, groups, t.date ? tastingDay(t.date) : "");
+    const text = pullText([t.name || "Tasting", t.date ? tastingDay(t.date) : ""].filter(Boolean).join(" · "), groups);
     try {
       await navigator.clipboard.writeText(text);
       toast({ text: "Pull list copied." });
@@ -116,12 +161,6 @@ export default function PullList({ t }: { t: Occasion }) {
       toast({ text: "Couldn't copy here. Try again from the app on your phone.", error: true });
     }
   }
-
-  const title = (w: Wine) => (
-    <>
-      <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage ?? ""}</span>
-    </>
-  );
 
   return (
     <>
@@ -152,36 +191,16 @@ export default function PullList({ t }: { t: Occasion }) {
                   {groupName(g)}
                 </div>
               )}
-              {g.items.map((i) => {
-                const on = ticked.has(i.key);
-                const other = i.others[0];
-                return (
-                  <div key={i.key} className="pl-row">
-                    {g.loc === "nya" ? (
-                      <span className="pl-item muted">
-                        <span>{title(i.wine)}</span>
-                        <span className="pl-n">×{i.n}</span>
-                      </span>
-                    ) : (
-                      <button type="button" className={`rs-pick pl-item${on ? " on" : ""}`} aria-pressed={on} onClick={() => toggle(i.key)}>
-                        <span className={`rs-check${on ? " on" : ""}`} aria-hidden>{on ? "✓" : ""}</span>
-                        <span className="rs-pick-text"><span>{title(i.wine)}</span></span>
-                        <span className="pl-n">×{i.n}</span>
-                      </button>
-                    )}
-                    {other && g.loc !== "nya" && (
-                      <button
-                        type="button"
-                        className="link small pl-other"
-                        title="Take it from there instead"
-                        onClick={() => update({ ...state, picks: { ...state.picks, [i.wine.wineId ?? ""]: sourceKey(other) } })}
-                      >
-                        or {placeName(other.loc as Location)} · {spotName(other.spot)}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+              {g.items.map((i) => (
+                <PullRow
+                  key={i.key}
+                  item={i}
+                  on={ticked.has(i.key)}
+                  onToggle={g.loc === "nya" ? undefined : () => toggle(i.key)}
+                  others={i.others.slice(0, 1)}
+                  onTake={(s) => update({ ...state, picks: { ...state.picks, [i.wine.wineId ?? ""]: sourceKey(s) } })}
+                />
+              ))}
             </div>
           ))}
           <div className="actions rs-actions">

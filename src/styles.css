@@ -227,7 +227,23 @@ button.icon-btn { height: 2.25rem; min-width: 2.25rem; padding: 0 0.25rem; font-
 .bmap-loose .bmap-c, .bmap-racks .bmap-c { min-width: 28px; padding: 0 4px; font-size: 0.66rem; font-weight: 500; }
 .bmap-loose .bmap-c.lit, .bmap-racks .bmap-c.lit { font-weight: 700; font-size: 0.72rem; }
 .bmap-num { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border-radius: 50%; background: var(--gold); color: #fff; font-size: 0.75rem; font-weight: 700; margin-right: 6px; }
-.pl-box .paint-dot { margin-right: 6px; }
+.pl-box .paint-dot, .fb-one .paint-dot { margin-right: 6px; }
+/* Boxes you can tap (a sale list's Find): bigger, with how many bottles to take. */
+.tap .bmap { gap: 5px; }
+.tap .bmap-c { height: 28px; padding: 0; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: default; }
+.tap .bmap-c.top { height: 24px; }
+.tap .bmap-c.lit { cursor: pointer; }
+.tap .bmap-loose .bmap-c, .bmap-racks.tap .bmap-c { min-width: 36px; padding: 0 6px; font-size: 0.72rem; font-weight: 500; }
+.tap .bmap-loose .bmap-c.lit, .bmap-racks.tap .bmap-c.lit { font-size: 0.8rem; font-weight: 700; }
+.tap .bmap-loose, .bmap-racks.tap { gap: 6px; margin-top: 8px; }
+.tap .bmap-c.done { outline-color: var(--ok); opacity: 0.7; }
+.tap .bmap-c.picked { outline: 3px solid var(--text); opacity: 1; }
+.pl-loc.fb-loc { margin: 0; }
+.fb-list { scroll-margin: 12px 0 calc(var(--dock-space) + 16px); }
+.fb-one { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+@media (min-width: 800px) {
+  .fb { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 14px; align-items: start; }
+}
 /* While the copy on screen is being updated: numbers dim. */
 .wc-qty, .stat-value, .fhead-sum, .bar-value, .where-row b, .spot-cell small { transition: opacity 0.3s; }
 body.updating .wc-qty, body.updating .stat-value, body.updating .fhead-sum, body.updating .bar-value,
@@ -1187,6 +1203,7 @@ button.col-tip { cursor: pointer; }
 .sl-when { flex: none; }
 .sl-top { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
 .sl-top .sl-mode { flex: 1; margin-bottom: 0; }
+.sl-top button { padding-left: 8px; padding-right: 8px; white-space: nowrap; }
 .sl-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0.6rem 1rem; font-size: 0.9rem; }
 .sl-rule input { width: 3.2rem; text-align: right; }
 .sl-rule select { width: auto; }

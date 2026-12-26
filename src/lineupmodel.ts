@@ -1,4 +1,4 @@
-// A tasting's line-up: where to pull each reserved bottle from, which note goes
+// A tasting's line-up: where to pull each reserved bottle from (and each bottle on a sale list), which note goes
 // with each wine, and how the wines scored. Pure (type-only imports apart from
 // spot names), so it can be unit-tested.
 
@@ -7,6 +7,7 @@ import type { Draft } from "./drafts";
 import type { Opening } from "./historymodel";
 import type { Location } from "./locations";
 import { scoreGuess, hasGuess, isHit } from "./blindmodel";
+import { placeName } from "./locations";
 import { sourceKey, sourcesOf, spotName, type Source } from "./spots";
 import { localToday, reservations, type Occasion, type RsRow } from "./reservemodel";
 import { blindOrder, isBlind } from "./reveal";
@@ -16,15 +17,15 @@ import { blindOrder, isBlind } from "./reveal";
 const isNya = (w: Pick<Wine, "status">) => (w.status ?? "").trim().toUpperCase() === "NYA";
 
 /**
- * Where to take `need` bottles of a wine from: the place you chose, else Home
- * before K Cellars, a box before loose bottles, a box that holds them all, then the fullest.
+ * Where to take `need` bottles of a wine from: the place you chose, else Home before
+ * K Cellars (or `first`), a box before loose bottles, a box that holds them all, then the fullest.
  */
-export function pickSources(w: Wine, need: number, prefer?: string): { from: Source; n: number }[] {
+export function pickSources(w: Wine, need: number, prefer?: string, first: Location = "Home"): { from: Source; n: number }[] {
   const all = sourcesOf(w).filter((s) => s.n > 0);
   const order = [...all].sort(
     (a, b) =>
       Number(sourceKey(b) === prefer) - Number(sourceKey(a) === prefer) ||
-      Number(a.loc !== "Home") - Number(b.loc !== "Home") ||
+      Number(a.loc !== first) - Number(b.loc !== first) ||
       Number(a.spot === null) - Number(b.spot === null) ||
       Number(b.n >= need) - Number(a.n >= need) ||
       b.n - a.n,
@@ -42,10 +43,9 @@ export function pickSources(w: Wine, need: number, prefer?: string): { from: Sou
 
 export interface PullItem {
   wine: Wine;
-  row: RsRow;
   n: number;
   from: Source;
-  /** Other places with this wine (to pull from instead). */
+  /** Other places with bottles of this wine to spare (to pull from instead). */
   others: Source[];
   /** For the tick: wine and place. */
   key: string;
@@ -63,41 +63,64 @@ export const pullKey = (wineId: string, s: { loc: Location; spot: string | null 
 const spotOrder = (a: string | null, b: string | null) =>
   a === b ? 0 : a === null ? 1 : b === null ? -1 : a.localeCompare(b, undefined, { numeric: true });
 
-/** The bottles still held for a tasting, by where they are: K Cellars boxes, Home racks, then not arrived yet. */
-export function pullList(t: Occasion, wines: Map<string, Wine>, picks: Record<string, string> = {}): PullGroup[] {
+/** Bottles wanted of a wine. */
+export interface Need {
+  wine: Wine;
+  bottles: number;
+}
+
+/** The bottles wanted, grouped by where to take them from (not sorted). */
+function byPlace(needs: Need[], picks: Record<string, string>, first: Location): PullGroup[] {
   const groups: PullGroup[] = [];
   const group = (loc: PullGroup["loc"], spot: string | null) => {
     let g = groups.find((x) => x.loc === loc && x.spot === spot);
     if (!g) groups.push((g = { loc, spot, items: [] }));
     return g;
   };
-  for (const row of t.rows) {
-    const w = wines.get(row.wineId);
-    if (!w || row.bottles <= 0) continue;
+  for (const { wine: w, bottles } of needs) {
+    if (bottles <= 0) continue;
+    const id = w.wineId ?? "";
     if (isNya(w)) {
-      const from = { loc: "K Cellars" as Location, spot: null, n: row.bottles };
-      group("nya", null).items.push({ wine: w, row, n: row.bottles, from, others: [], key: `${row.wineId}|nya` });
+      const from = { loc: "K Cellars" as Location, spot: null, n: bottles };
+      group("nya", null).items.push({ wine: w, n: bottles, from, others: [], key: `${id}|nya` });
       continue;
     }
-    const parts = pickSources(w, row.bottles, picks[row.wineId]);
+    const parts = pickSources(w, bottles, picks[id], first);
+    const taken = new Map(parts.map((p) => [sourceKey(p.from), p.n]));
     for (const p of parts) {
-      const others = sourcesOf(w).filter((s) => s.n > 0 && sourceKey(s) !== sourceKey(p.from));
-      group(p.from.loc, p.from.spot).items.push({ wine: w, row, n: p.n, from: p.from, others, key: pullKey(row.wineId, p.from) });
+      const others = sourcesOf(w).filter((s) => s.n > (taken.get(sourceKey(s)) ?? 0) && sourceKey(s) !== sourceKey(p.from));
+      group(p.from.loc, p.from.spot).items.push({ wine: w, n: p.n, from: p.from, others, key: pullKey(id, p.from) });
     }
   }
-  const locRank = (l: PullGroup["loc"]) => (l === "K Cellars" ? 0 : l === "Home" ? 1 : 2);
-  return groups.sort((a, b) => locRank(a.loc) - locRank(b.loc) || spotOrder(a.spot, b.spot));
+  return groups;
+}
+
+const locRank = (l: PullGroup["loc"]) => (l === "K Cellars" ? 0 : l === "Home" ? 1 : 2);
+
+/** The bottles still held for a tasting, by where they are: K Cellars boxes, Home racks, then not arrived yet. */
+export function pullList(t: Pick<Occasion, "rows">, wines: Map<string, Wine>, picks: Record<string, string> = {}): PullGroup[] {
+  const needs = t.rows.flatMap((r) => {
+    const wine = wines.get(r.wineId);
+    return wine ? [{ wine, bottles: r.bottles }] : [];
+  });
+  return byPlace(needs, picks, "Home").sort((a, b) => locRank(a.loc) - locRank(b.loc) || spotOrder(a.spot, b.spot));
+}
+
+/** A sale list's bottles by where they are: K Cellars boxes, Home racks, then the ones on no box, then not arrived yet. */
+export function findList(needs: Need[], picks: Record<string, string> = {}): PullGroup[] {
+  const rank = (g: PullGroup) => (g.loc === "nya" ? 2 : g.spot === null ? 1 : 0);
+  return byPlace(needs, picks, "K Cellars").sort((a, b) => rank(a) - rank(b) || locRank(a.loc) - locRank(b.loc) || spotOrder(a.spot, b.spot));
 }
 
 const title = (w: Pick<Wine, "producer" | "name" | "vintage">) => [w.producer, shortName(w), w.vintage].filter(Boolean).join(" ");
 
-/** The pull list as text, to send to whoever fetches the bottles. */
-export function pullText(t: Occasion, groups: PullGroup[], when: string): string {
-  const out: string[] = [[t.name || "Tasting", when].filter(Boolean).join(" · ")];
+/** The pull list as text, under a heading, to send to whoever fetches the bottles. */
+export function pullText(heading: string, groups: PullGroup[]): string {
+  const out: string[] = [heading];
   let loc: PullGroup["loc"] | null = null;
   for (const g of groups) {
     if (g.loc !== loc) {
-      out.push("", g.loc === "nya" ? "Not arrived yet" : g.loc);
+      out.push("", g.loc === "nya" ? "Not arrived yet" : placeName(g.loc));
       loc = g.loc;
     }
     const head = g.loc === "nya" ? "" : `${g.spot === null ? "Not placed" : spotName(g.spot)}: `;
