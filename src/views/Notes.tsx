@@ -8,7 +8,7 @@ import { deleteDrafts, formatSaved, newestDrafts, type Draft } from "../drafts";
 import { labelReaderOn } from "../label";
 import Reveal from "./Reveal";
 import { Chev, FilterChip, FilterHeader, metaLine, Modal, restoreListPosition, TypeDot, typeName, useLongPress, useToast, ScoreBadge } from "../ui";
-import { newTastingId, noteGroups, tastingDay, tastingTitle, type NoteGroup } from "../reservemodel";
+import { isDismissed, newTastingId, noteGroups, sharedSource, tastingDay, tastingTitle, type NoteGroup } from "../reservemodel";
 import { useOccasions, useSaveOccasion } from "../occasions";
 import { blindOrder } from "../reveal";
 
@@ -230,12 +230,11 @@ const day10 = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice
 function headerFor(notes: Tasting[], drafts: Draft[]) {
   const all = [...notes, ...drafts.map((d) => d.note)];
   const dates = [...new Set(all.map((n) => day10(n.dateTasted)).filter((d): d is string => !!d))].sort();
-  const sources = [...new Set(all.map((n) => (n.source ?? "").trim()).filter(Boolean))];
   const blind = all.some((n) => n.blind);
-  return { id: newTastingId(), name: blind ? "Blind tasting" : "Tasting", date: dates[0] ?? null, where: sources.length === 1 ? sources[0] : "" };
+  return { id: newTastingId(), name: blind ? "Blind tasting" : "Tasting", date: dates[0] ?? null, where: sharedSource(all.map((n) => n.source)) };
 }
 
-/** Dated notes from one day and one place, not on a tasting yet: one tap makes them one. */
+/** Dated notes from one day, not on a tasting yet: one tap makes them one. */
 function TastingHints() {
   const { data } = useWorkbook();
   const saveIt = useSaveOccasion();
@@ -244,7 +243,7 @@ function TastingHints() {
   const [busy, setBusy] = useState("");
   /** The card opened to show its wines. */
   const [open, setOpen] = useState("");
-  const groups = useMemo(() => noteGroups(data.tastings, data.drafts).filter((g) => !gone.includes(g.key)).slice(0, 3), [data.tastings, data.drafts, gone]);
+  const groups = useMemo(() => noteGroups(data.tastings, data.drafts).filter((g) => !isDismissed(g, gone)).slice(0, 3), [data.tastings, data.drafts, gone]);
   if (!groups.length) return null;
   const dismiss = (g: NoteGroup) => {
     const next = [...gone, g.key];

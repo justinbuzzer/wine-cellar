@@ -200,30 +200,41 @@ export function defaultOccasion(list: Occasion[], date: string): Occasion | unde
   return list.filter((t) => t.date === date).sort((a, b) => b.id.localeCompare(a.id))[0];
 }
 
-/** Notes (and drafts) on no tasting that share a day and who/where: each group could be a tasting. */
+/** Notes (and drafts) on no tasting that share a day, wherever they were: each group could be a tasting. */
 export interface NoteGroup {
+  /** The day. */
   key: string;
   date: string;
+  /** Who/where, when every note has the same ("" otherwise). */
   source: string;
   notes: Tasting[];
   drafts: Draft[];
 }
 
 const sourceKey = (s: string | null | undefined) => (s ?? "").normalize("NFD").replace(/\p{Mn}/gu, "").trim().toLowerCase();
+const sourcesIn = (g: NoteGroup) => [...g.notes, ...g.drafts.map((d) => d.note)].map((n) => n.source);
+
+/** The who/where all these share, or "": one wine's own source isn't the whole tasting's. */
+export const sharedSource = (sources: (string | null)[]): string =>
+  new Set(sources.map(sourceKey)).size === 1 ? (sources[0] ?? "").trim() : "";
+
+/** "Not a tasting" was tapped for this day. (It was once kept per day and who/where: "2026-12-24|home".) */
+export const isDismissed = (g: NoteGroup, gone: string[]): boolean =>
+  gone.includes(g.key) || sourcesIn(g).every((s) => gone.includes(`${g.date}|${sourceKey(s)}`));
 
 export function noteGroups(tastings: Tasting[], drafts: Draft[], min = 2): NoteGroup[] {
   const m = new Map<string, NoteGroup>();
   const day = (s: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null);
-  const add = (date: string | null, source: string | null, f: (g: NoteGroup) => void) => {
+  const add = (date: string | null, f: (g: NoteGroup) => void) => {
     if (!date) return;
-    const key = `${date}|${sourceKey(source)}`;
-    const g = m.get(key) ?? { key, date, source: (source ?? "").trim(), notes: [], drafts: [] };
+    const g = m.get(date) ?? { key: date, date, source: "", notes: [], drafts: [] };
     f(g);
-    m.set(key, g);
+    m.set(date, g);
   };
-  for (const n of tastings) if (!n.occasionId) add(day(n.dateTasted), n.source, (g) => g.notes.push(n));
-  for (const x of drafts) if (!x.note.occasionId) add(day(x.note.dateTasted), x.note.source, (g) => g.drafts.push(x));
-  return [...m.values()].filter((g) => g.notes.length + g.drafts.length >= min).sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
+  for (const n of tastings) if (!n.occasionId) add(day(n.dateTasted), (g) => g.notes.push(n));
+  for (const x of drafts) if (!x.note.occasionId) add(day(x.note.dateTasted), (g) => g.drafts.push(x));
+  const groups = [...m.values()].filter((g) => g.notes.length + g.drafts.length >= min).sort((a, b) => b.date.localeCompare(a.date));
+  return groups.map((g) => ({ ...g, source: sharedSource(sourcesIn(g)) }));
 }
 
 /** A wine's reserved bottles: the total, and how many each tasting holds. */
