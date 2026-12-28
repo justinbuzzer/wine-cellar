@@ -377,6 +377,11 @@ export const spotText = (w: Pick<Wine, "kcSpots" | "homeSpots">, loc: Location) 
 export const countAt = (w: Pick<Wine, "kc" | "home">, loc: Location) => Math.max(0, (loc === "Home" ? w.home : w.kc) ?? 0);
 export const onOrder = (w: Pick<Wine, "status">) => (w.status ?? "").trim().toUpperCase() === "NYA";
 
+/** Bottles bought but not here yet: all of a Not yet arrived wine's, or the ones ordered on top of those you have. */
+export const comingOf = (w: Pick<Wine, "status" | "qty" | "coming">): number => (onOrder(w) ? w.qty : 0) + w.coming;
+/** Every bottle that's yours, here or on the way. */
+export const ownedOf = (w: Pick<Wine, "qty" | "coming">): number => w.qty + w.coming;
+
 export function placementOf(w: Wine, loc: Location): Placement {
   return parseSpots(spotText(w, loc), countAt(w, loc));
 }

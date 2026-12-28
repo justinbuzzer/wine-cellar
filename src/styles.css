@@ -271,17 +271,23 @@ body.updating .where-row b, body.updating .spot-cell small { opacity: 0.4; }
 .ar-order-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 2px 0 4px; }
 .ar-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); }
 .ar-order-head + .ar-row, .ar-chosen .ar-row:first-child { border-top: none; }
-.ar-tick { cursor: pointer; }
+.ar-tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ar-tick input { flex: none; width: 18px; height: 18px; margin: 0; }
 .ar-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ar-seen { flex: none; font-size: 0.78rem; padding: 1px 7px; border-radius: 10px; background: var(--chip); color: var(--muted); }
 .ar-seen.warn { background: var(--badge-bg); color: var(--badge-ink); }
+.ar-count { flex: none; display: flex; align-items: center; gap: 2px; margin: -4px 0; }
+.ar-count button { width: 36px; height: 36px; padding: 0; font-size: 1.1rem; border-radius: 50%; }
+.ar-count span { min-width: 3.4em; text-align: center; font-weight: 600; font-size: 0.9rem; }
 .ar-box { flex: none; font-size: 0.8rem; }
 .ar-where .seg { margin-bottom: 8px; }
 .ar-chosen { margin-top: 6px; }
 .label-buttons.bottles-first { flex-direction: row-reverse; justify-content: flex-end; }
 .ar-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ar-dest { white-space: nowrap; }
+/* Some bottles stay on the way: that's said beside where the rest go, above the button. */
+.ar-bar.split { flex-wrap: wrap; row-gap: 6px; }
+.ar-bar.split .primary { flex: 1 0 100%; max-width: none; }
 .seg.ov-best { margin: 4px 0 8px; }
 .adj-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 .adj-why { margin: 10px 0 4px; }
@@ -620,6 +626,7 @@ a.chip-btn { text-decoration: none; color: inherit; }
 .where h3 { margin: 0 0 4px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .where-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .where-row a { flex: 1; color: inherit; text-decoration: none; }
+.where-row.where-way > span { flex: 1; }
 .where-row b { min-width: 20px; text-align: right; }
 .wd-map summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 0.85rem; color: var(--accent); padding: 4px 0; }
 .wd-map summary::-webkit-details-marker { display: none; }

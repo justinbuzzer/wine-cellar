@@ -249,14 +249,14 @@ type Sync =
 /** Wines added, gone, or with different bottles, place, status, name or price. */
 function changedWines(before: WorkbookData["wines"] | undefined, after: WorkbookData["wines"]): number {
   if (!before) return 0;
-  const key = (w: WorkbookData["wines"][number]) => [w.qty, w.kc, w.home, w.status, w.kcSpots, w.homeSpots, w.name, w.vintage, w.price].join("|");
+  const key = (w: WorkbookData["wines"][number]) => [w.qty, w.kc, w.home, w.coming, w.status, w.kcSpots, w.homeSpots, w.name, w.vintage, w.price].join("|");
   const was = new Map(before.map((w) => [w.wineId, key(w)]));
   const now = new Set(after.map((w) => w.wineId));
   return after.filter((w) => was.get(w.wineId) !== key(w)).length + before.filter((w) => !now.has(w.wineId)).length;
 }
 
 /** Bump when WorkbookData changes shape, so an old offline copy is ignored. */
-const SNAPSHOT_VERSION = 10;
+const SNAPSHOT_VERSION = 11;
 
 function snapshotKey(): string {
   return `v${SNAPSHOT_VERSION}:${import.meta.env.MODE}:${msal.getActiveAccount()?.homeAccountId ?? "none"}`;

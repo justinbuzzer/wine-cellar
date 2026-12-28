@@ -6,6 +6,7 @@ import { formatPrice, norm, shortName, type Cell, type Wine } from "../data";
 import { findSameWine } from "../dupes";
 import { addWine, receiveBottles } from "../inventory";
 import { activeLocations, placeName, type Location } from "../locations";
+import { comingOf, ownedOf } from "../spots";
 import { GST_RATE, storedPrice, summarize } from "../purchase";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
@@ -65,6 +66,8 @@ interface Shared {
   source: string;
   where: Location;
   nya: boolean;
+  /** You ticked or unticked Not yet arrived yourself: choosing a place leaves it alone. */
+  nyaSet?: boolean;
   beforeGst: boolean;
   /** Year bought, from drafts saved before "Bought on" existed. */
   year?: string;
@@ -83,6 +86,10 @@ interface Shared {
   paid?: Record<string, boolean>;
 }
 
+/** Bottles going Home are usually in your hands already; ones for the store follow your Settings. */
+export const placeChosen = <T extends Shared>(s: T, where: Location, p: Pick<AppPrefs, "defaultNya">): T => ({
+  ...s, where, spot: null, nya: s.nyaSet ? s.nya : where === "Home" ? false : p.defaultNya,
+});
 const thisYear = () => String(new Date().getFullYear());
 /** A new purchase starts from your Settings: where bottles go and whether they've arrived. */
 const defaultShared = (p: AppPrefs): Shared => ({ source: "", where: p.defaultWhere, nya: p.defaultNya, beforeGst: false });
@@ -95,6 +102,12 @@ const yearValue = (s: Shared): number | null => {
 };
 /** Every saved line that took bottles has its Purchases row written. */
 const allLogged = (ls: Line[]) => ls.every((l) => l.state !== "saved" || !l.log || l.logged);
+/** "3 in cellar · 2 on the way", or "finished". */
+const stockText = (w: Wine): string => {
+  const way = comingOf(w);
+  const here = ownedOf(w) - way;
+  return [here > 0 ? `${here} in cellar` : "", way > 0 ? `${way} on the way` : ""].filter(Boolean).join(" · ") || "finished";
+};
 let keyCounter = 0;
 const newKey = () => `line-${Date.now()}-${keyCounter++}`;
 const blankLine = (): Line => ({ key: newKey(), kind: "pick", wineId: "", fields: { ...EMPTY_NEW }, bottles: 1, price: "", state: "idle" });
@@ -325,7 +338,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
           setLine(line.key, { state: "saved", cellarId: id, message: `${others} for friends · none for your cellar` });
         } else if (line.kind === "existing") {
           const before = wineById.get(line.wineId);
-          const { wine, markedNya } = await receiveBottles(data.file.id, line.wineId, shared.where, mine, {
+          const wine = await receiveBottles(data.file.id, line.wineId, shared.where, mine, {
             price: price !== null && price !== before?.price ? price : undefined,
             notYetArrived: shared.nya,
             yearPurchased: yearValue(shared),
@@ -339,7 +352,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
             state: "saved",
             cellarId: line.wineId,
             log,
-            message: `+${mine} at ${shared.where} · now ${wine.qty} bottle${wine.qty === 1 ? "" : "s"}${markedNya ? " · not yet arrived" : ""}${others ? ` · ${others} for friends` : ""}`,
+            message: `+${mine} ${shared.nya ? "on the way" : `at ${placeName(shared.where)}`} · now ${stockText(wine)}${others ? ` · ${others} for friends` : ""}`,
           });
         } else {
           const f = line.fields;
@@ -527,7 +540,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
           <Label text="Bottles go to">
             <div className="seg">
               {activeLocations().map((l) => (
-                <button key={l} type="button" className={shared.where === l ? "on" : ""} onClick={() => setShared({ ...shared, where: l, spot: null })}>{placeName(l)}</button>
+                <button key={l} type="button" className={shared.where === l ? "on" : ""} onClick={() => setShared(placeChosen(shared, l, data.prefs))}>{placeName(l)}</button>
               ))}
             </div>
           </Label>
@@ -543,7 +556,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
           />
         </Label>
         <label className="switch">
-          <input type="checkbox" checked={shared.nya} onChange={(e) => setShared({ ...shared, nya: e.target.checked })} /> Not yet arrived
+          <input type="checkbox" checked={shared.nya} onChange={(e) => setShared({ ...shared, nya: e.target.checked, nyaSet: true })} /> Not yet arrived
         </label>
         <label className="switch">
           <input type="checkbox" checked={shared.beforeGst} onChange={(e) => setShared({ ...shared, beforeGst: e.target.checked })} /> Prices
@@ -627,12 +640,6 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
           </button>
         )}
       </div>}
-      {shared.nya && summary.existingWines > 0 && !allSaved && (
-        <p className="muted small">
-          Wines you already have that still have bottles won't be marked Not yet arrived. Their new bottles are simply
-          added.
-        </p>
-      )}
     </>
   );
 }
@@ -728,7 +735,7 @@ function LineCard({
             <div className="picked-wine">
               <TypeDot type={wine.type} />
               <div className="wc-meta">
-                {wine.wineId} · {wine.qty > 0 ? `${wine.qty} in cellar now` : "finished"} · {[wine.region, wine.country].filter(Boolean).join(", ")}
+                {wine.wineId} · {stockText(wine)} · {[wine.region, wine.country].filter(Boolean).join(", ")}
                 {!locked && (
                   <> · <button type="button" className="link" onClick={() => onChange({ kind: "pick", wineId: "", price: "" })}>change</button></>
                 )}
@@ -743,7 +750,7 @@ function LineCard({
                 {same.map((w) => (
                   <li key={w.wineId}>
                     {w.wineId} · {w.producer} {shortName(w)} {w.vintage}{" "}
-                    <span className="muted">· {w.qty > 0 ? `${w.qty} in cellar now` : "finished"}</span>{" "}
+                    <span className="muted">· {stockText(w)}</span>{" "}
                     <button
                       type="button"
                       className="small"
@@ -822,7 +829,7 @@ function LinePicker({ onExisting, onNew }: { onExisting: (w: Wine) => void; onNe
                 <TypeDot type={w.type} /> <strong>{w.producer}</strong> {shortName(w)} <span className="muted">{w.vintage}</span>
               </span>
               <span className="pick-detail cellar">
-                Already have · {w.qty > 0 ? `${w.qty} bottle${w.qty === 1 ? "" : "s"}` : "finished"} · add bottles to {w.wineId}
+                Already have · {stockText(w)} · add bottles to {w.wineId}
               </span>
             </button>
           ))}

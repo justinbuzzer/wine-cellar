@@ -3,6 +3,7 @@ import type { QtyIssue } from "../bottlecheck";
 import { shortName } from "../data";
 import { duplicateGroups } from "../dupes";
 import { href } from "../router";
+import { ownedOf } from "../spots";
 import { locationLine } from "./Cellar";
 import { repairBottleCounts } from "../inventory";
 import { describeError, useWorkbook } from "../store";
@@ -62,7 +63,7 @@ export default function Diagnostics() {
         <h2>Counts</h2>
         <dl className="facts">
           <div className="fact-row"><dt>Wines</dt><dd>{wines.length}</dd></div>
-          <div className="fact-row"><dt>Bottles</dt><dd>{wines.reduce((s, w) => s + w.qty, 0)}</dd></div>
+          <div className="fact-row"><dt>Bottles</dt><dd>{wines.reduce((s, w) => s + ownedOf(w), 0)}</dd></div>
           {data.hasLocations && (
             <div className="fact-row">
               <dt>K Cellars / Home</dt>

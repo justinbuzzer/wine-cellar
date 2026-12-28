@@ -57,9 +57,9 @@ function most(w: Wine, l: Location, spot: string | null): number {
   return p.spots.find((x) => x.spot === spot)?.n ?? at(w, l);
 }
 
-/** A wine's line: K Cellars first, its first box, for a tasting only when every bottle is held for that one tasting. */
+/** A wine's line: from Home first (as on the wine's own page), its first box, for a tasting only when every bottle is held for that one tasting. */
 function lineFor(w: Wine, held: Held | undefined, n = 1, seen?: number): Line {
-  const from: Location = at(w, "K Cellars") > 0 ? "K Cellars" : "Home";
+  const from: Location = at(w, "Home") > 0 ? "Home" : "K Cellars";
   const spot = firstSpot(w, from);
   const forId = held && freeOf(w, held) === 0 && held.by.length === 1 ? held.by[0].id : null;
   return { key: newKey(), wineId: w.wineId!, from, spot, n: Math.max(1, Math.min(n, most(w, from, spot))), forId, seen };

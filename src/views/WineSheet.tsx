@@ -106,6 +106,7 @@ export default function WineSheet({ wine, onClose, linkWhere = false }: { wine: 
               ];
             })
           )}
+          {!isNya(wine) && wine.coming > 0 && <span className="ws-tag"><Icon name="truck" /> {wine.coming} on the way</span>}
           <ReservedTags wine={wine} link={linkWhere} />
         </div>
 

@@ -9,7 +9,7 @@ import { headersOf, toTable, toWine, type Wine } from "../src/data";
 import { addDraft, deleteDraft, updateDraft } from "../src/drafts";
 import { addGroupBuy, arriveGroupBuyWines, changeGroupBuy } from "../src/groupbuys";
 import { openBottle, undoOpen } from "../src/history";
-import { addWine, adjustBottles, markArrived, moveBottles, receiveBottles, repairBottleCounts, undoArrived, updateWine } from "../src/inventory";
+import { addWine, adjustBottles, changeOrdered, markArrived, moveBottles, receiveBottles, repairBottleCounts, setComing, undoArrived, updateWine } from "../src/inventory";
 import { openLineUp, undoLineUp } from "../src/lineup";
 import { createCellar } from "../src/newcellar";
 import { addTasting, updateTasting } from "../src/notes";
@@ -21,7 +21,7 @@ import { sellBottles, undoSale } from "../src/sales";
 import { saveLayout, savePrefs } from "../src/settings";
 import { DEFAULT_LAYOUT, layoutFromRows } from "../src/spots";
 import { applyPlan, undoStocktake } from "../src/stocktake";
-import { buildPlan, keyOf, newStocktake, type Stocktake } from "../src/stocktakemodel";
+import { buildPlan, keyOf, missingReasons, differences, newStocktake, planCame, type Stocktake } from "../src/stocktakemodel";
 import { loadWorkbook } from "../src/store";
 import { cellarInOneDrive } from "./cellar";
 import { TODAY } from "./setup";
@@ -160,8 +160,7 @@ describe("moving, adding and arriving", () => {
   });
 
   it("adds bottles of a wine you have, keeping the year it was first bought", async () => {
-    const { wine, markedNya } = await receiveBottles(file.id, "W0001", "K Cellars", 6, { price: 55, notYetArrived: true, yearPurchased: 2026, spot: "C4" });
-    expect(markedNya).toBe(false); // some are already here
+    const wine = await receiveBottles(file.id, "W0001", "K Cellars", 6, { price: 55, yearPurchased: 2026, spot: "C4" });
     expect(wine).toMatchObject({ kc: 9, price: 55, yearPurchased: 2019, status: null, kcSpots: "A1 (2), B2 (1), C4 (6)" });
   });
 
@@ -171,6 +170,11 @@ describe("moving, adding and arriving", () => {
     expect(w).toMatchObject({ status: null, kc: 0, home: 2, homeSpots: "Rack 3" });
     await undoArrived(file.id, was);
     expect(book.everything()).toEqual(before);
+  });
+
+  it("puts bottles where you say they arrived, even if they were bought for the other place", async () => {
+    await receiveBottles(file.id, "W0005", "Home", 3, { notYetArrived: true });
+    expect(await markArrived(file.id, "W0005", "K Cellars", "C2")).toMatchObject({ status: null, kc: 3, home: 0, kcSpots: "C2" });
   });
 
   it("an edit changes only what was edited, never the counts", async () => {
@@ -190,6 +194,81 @@ describe("moving, adding and arriving", () => {
     const r = await repairBottleCounts(file.id);
     expect(r).toEqual({ repaired: 1, remaining: [] });
     expect(book.everything()).toEqual(before);
+  });
+});
+
+describe("bottles on the way", () => {
+  /** Everything but the column added the first time it's needed. */
+  const withoutWay = () => {
+    const all = book.everything();
+    return { ...all, Inventory: all.Inventory.map(({ "On the Way": _, ...r }) => r) };
+  };
+
+  it("more of a wine you have don't count as here until they arrive", async () => {
+    const w = await receiveBottles(file.id, "W0001", "K Cellars", 6, { price: 55, notYetArrived: true, yearPurchased: 2026, spot: "C4" });
+    expect(w).toMatchObject({ qty: 4, kc: 3, home: 1, coming: 6, status: null, price: 55, kcSpots: "A1 (2), B2 (1)" });
+    expect(inv("W0001")).toMatchObject({ Qty: 4, "On the Way": 6 });
+    expect(await receiveBottles(file.id, "W0001", "K Cellars", 2, { notYetArrived: true })).toMatchObject({ kc: 3, coming: 8 });
+    expect(await markArrived(file.id, "W0001", "K Cellars", "C4")).toMatchObject({ kc: 11, home: 1, coming: 0, kcSpots: "A1 (2), B2 (1), C4 (8)" });
+  });
+
+  it("a wine you've none of is on order as a whole, as before", async () => {
+    expect(await receiveBottles(file.id, "W0005", "K Cellars", 3, { notYetArrived: true })).toMatchObject({ status: "NYA", kc: 3, coming: 0 });
+    expect(await receiveBottles(file.id, "W0005", "K Cellars", 2, { notYetArrived: true })).toMatchObject({ status: "NYA", kc: 5, coming: 0 });
+    expect(book.rows("Inventory")[0]).not.toHaveProperty("On the Way");
+  });
+
+  it("bottles in hand don't join the ones still on order", async () => {
+    const w = await receiveBottles(file.id, "W0004", "Home", 1, { spot: "Rack 3" });
+    expect(w).toMatchObject({ status: null, qty: 1, kc: 0, home: 1, homeSpots: "Rack 3", coming: 2 });
+  });
+
+  it("takes part of an order, leaves the rest on the way, and Undo puts it back", async () => {
+    const was = wines().find((w) => w.wineId === "W0004")!;
+    expect(await markArrived(file.id, "W0004", "K Cellars", "C1", 1)).toMatchObject({ status: null, qty: 1, kc: 1, kcSpots: "C1", coming: 1 });
+    expect(others("Inventory", "WineID", "W0004").map(({ "On the Way": _, ...r }) => r)).toEqual(before.Inventory.filter((r) => r.WineID !== "W0004"));
+    await undoArrived(file.id, was);
+    expect(withoutWay()).toEqual(before);
+    expect(wines().find((w) => w.wineId === "W0004")).toEqual(was);
+  });
+
+  it("the rest can go to the other place later", async () => {
+    await markArrived(file.id, "W0004", "K Cellars", "C1", 1);
+    expect(await markArrived(file.id, "W0004", "Home", "Rack 1")).toMatchObject({ qty: 2, kc: 1, home: 1, kcSpots: "C1", homeSpots: "Rack 1", coming: 0 });
+  });
+
+  it("never takes in more than are on the way", async () => {
+    await expect(markArrived(file.id, "W0004", "Home", null, 3)).rejects.toThrow(/Only 2 bottles are on the way/);
+    await expect(markArrived(file.id, "W0001", "Home", null, 1)).rejects.toThrow(/Only 0 bottles/);
+    expect(book.written).toEqual([]);
+  });
+
+  it("opening, selling and moving leave them alone", async () => {
+    await receiveBottles(file.id, "W0002", "K Cellars", 6, { notYetArrived: true });
+    await openBottle(file.id, "W0002", "Home", { date: TODAY, occasion: "" });
+    await sellBottles(file.id, "W0002", "Home", { ...sale, bottles: 1 });
+    expect(wines().find((w) => w.wineId === "W0002")).toMatchObject({ qty: 0, coming: 6 });
+    await expect(moveBottles(file.id, [{ wineId: "W0002", from: { loc: "K Cellars", spot: null }, to: { loc: "Home", spot: null }, n: 1 }])).rejects.toThrow(/Only 0/);
+  });
+
+  it("follows a change to an order that hasn't arrived", async () => {
+    await receiveBottles(file.id, "W0001", "K Cellars", 3, { notYetArrived: true });
+    expect(await changeOrdered(file.id, "W0001", "K Cellars", 2)).toMatchObject({ kc: 3, coming: 5 });
+    expect(await changeOrdered(file.id, "W0001", "K Cellars", -4)).toMatchObject({ kc: 3, coming: 1 });
+    // An order from before this was kept apart: the rest was already counted as here.
+    expect(await changeOrdered(file.id, "W0001", "K Cellars", -2)).toMatchObject({ kc: 2, coming: 0 });
+    expect(await changeOrdered(file.id, "W0004", "K Cellars", -1)).toMatchObject({ status: "NYA", kc: 1 });
+  });
+
+  it("can be corrected when an order comes up short", async () => {
+    await receiveBottles(file.id, "W0001", "K Cellars", 3, { notYetArrived: true });
+    expect(await setComing(file.id, "W0001", 0)).toMatchObject({ qty: 4, coming: 0 });
+    expect(inv("W0001")["On the Way"]).toBe("");
+  });
+
+  it("isn't changed by editing a wine", async () => {
+    await receiveBottles(file.id, "W0001", "K Cellars", 3, { notYetArrived: true });
+    expect(await updateWine(file.id, "W0001", { Price: 99, "On the Way": 0 })).toMatchObject({ price: 99, coming: 3 });
   });
 });
 
@@ -238,9 +317,18 @@ describe("purchases, Group Buys and sale lists", () => {
   });
 
   it("ticks everyone's share as arrived with yours", async () => {
-    const rows = await arriveGroupBuyWines(file.id, ["W0004"]);
+    const all = [{ wineId: "W0004", n: 2, left: 0 }];
+    const rows = await arriveGroupBuyWines(file.id, all);
     expect(rows!.map((r) => r.arrived)).toEqual([true, true]);
-    expect(await arriveGroupBuyWines(file.id, ["W0004"])).toBeNull();
+    expect(await arriveGroupBuyWines(file.id, all)).toBeNull();
+  });
+
+  it("ticks a Group Buy only once your whole share of it is here", async () => {
+    expect(await arriveGroupBuyWines(file.id, [{ wineId: "W0004", n: 1, left: 1 }])).toBeNull();
+    const again = { ...book.row("GroupBuys", "RowID", "G00001"), GroupID: "GB2", Bottles: 3, "Order Date": Number(book.row("GroupBuys", "RowID", "G00001")["Order Date"]) + 30 };
+    await addGroupBuy(file.id, [again]);
+    const rows = await arriveGroupBuyWines(file.id, [{ wineId: "W0004", n: 2, left: 3 }]);
+    expect(rows!.map((r) => [r.groupId, r.arrived])).toEqual([["GB1", true], ["GB1", true], ["GB2", false]]);
   });
 
   it("adds, changes and removes Group Buy rows", async () => {
@@ -335,6 +423,43 @@ describe("a stocktake", () => {
     const noBoxes = (all: typeof rest) => ({ ...all, Inventory: all.Inventory.map((r) => ({ ...r, "K Cellars Box": "" })) });
     expect(noBoxes(rest)).toEqual(noBoxes(before));
     expect(log).toHaveLength(1); // the sheet stays, with one blank row
+  });
+
+  const found = (counts: [string, number, number][]): Stocktake => {
+    const st = newStocktake(new Date());
+    st.counts = Object.fromEntries(counts.map(([k, counted, expected]) => [k, { counted, expected, at: Date.now() }])) as unknown as Stocktake["counts"];
+    return st;
+  };
+  const wineNow = (id: string) => wines().find((w) => w.wineId === id);
+
+  it("extra bottles of a wine on the way have arrived: no reason to choose, and undone the same way", async () => {
+    await receiveBottles(file.id, "W0001", "K Cellars", 6, { notYetArrived: true });
+    const st = found([[keyOf("K Cellars", "W0001"), 7, 3]]);
+    expect(missingReasons(st, differences(st, wines()).diffs)).toEqual([]);
+    const plan = buildPlan(st, wines(), TODAY);
+    expect(planCame(plan)).toEqual([{ wineId: "W0001", n: 4, left: 2 }]);
+    await applyPlan(file.id, st, plan, () => {});
+    await applyPlan(file.id, st, plan, () => {}); // tried again: nothing twice
+    expect(wineNow("W0001")).toMatchObject({ kc: 7, coming: 2, status: null });
+    await undoStocktake(file.id, st.id);
+    expect(wineNow("W0001")).toMatchObject({ kc: 3, coming: 6, status: null });
+  });
+
+  it("an order found in part leaves the rest on the way", async () => {
+    const st = found([[keyOf("K Cellars", "W0004"), 1, 2]]);
+    expect(missingReasons(st, differences(st, wines()).diffs)).toEqual([]);
+    const plan = buildPlan(st, wines(), TODAY);
+    expect(planCame(plan)).toEqual([{ wineId: "W0004", n: 1, left: 1 }]);
+    await applyPlan(file.id, st, plan, () => {});
+    expect(wineNow("W0004")).toMatchObject({ kc: 1, coming: 1, status: null });
+    await undoStocktake(file.id, st.id);
+    expect(wineNow("W0004")).toMatchObject({ kc: 2, coming: 0, status: "NYA" });
+  });
+
+  it("an order bought for one place and found at the other isn't counted twice", async () => {
+    const st = found([[keyOf("K Cellars", "W0004"), 0, 2], [keyOf("Home", "W0004"), 2, 0]]);
+    await applyPlan(file.id, st, buildPlan(st, wines(), TODAY), () => {});
+    expect(wineNow("W0004")).toMatchObject({ qty: 2, kc: 0, home: 2, coming: 0, status: null });
   });
 
   it("can be tried again after the connection drops, and writes nothing twice", async () => {

@@ -13,7 +13,7 @@ import { MoveSheet } from "./SpotPicker";
 import { ForSaleSheet } from "./SaleLists";
 import { vintageBucket, vintageBuckets } from "../overview";
 import { spendOn } from "../spend";
-import { isSetUp, placementOf } from "../spots";
+import { comingOf, isSetUp, ownedOf, placementOf } from "../spots";
 import { useHeld } from "./Tastings";
 import { freeOf, reservedOf } from "../reservemodel";
 
@@ -174,10 +174,11 @@ const CardBody = memo(function CardBody({ w, unplaced, reserved }: { w: Wine; un
         <div className="wc-name">{shortName(w)}</div>
         <div className="wc-meta">{metaLine([typeName(w.type), w.location, w.region])}</div>
         <div className="wc-bottom">
-          <span className={w.qty > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
+          <span className={ownedOf(w) > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
           <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
         </div>
         {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
+        {w.status !== "NYA" && w.qty > 0 && w.coming > 0 && <span className="badge">{w.coming} on the way</span>}
         {unplaced !== null && <span className="badge">{unplaced} not placed</span>}
         {reserved > 0 && <span className="badge badge-held"><Icon name="lock" /> {reserved} reserved</span>}
       </div>
@@ -228,13 +229,13 @@ function matchesStatus(w: Wine, s: StatusFilter): boolean {
   switch (s) {
     case "current":
       // Everything except finished wines (Qty 0); not-yet-arrived wines stay visible.
-      return nya || w.qty > 0;
+      return nya || ownedOf(w) > 0;
     case "cellar":
       return w.qty > 0 && !nya;
     case "nya":
-      return nya;
+      return nya || w.coming > 0;
     case "finished":
-      return w.qty <= 0 && !nya;
+      return ownedOf(w) <= 0 && !nya;
     default:
       return true;
   }
@@ -257,7 +258,7 @@ const SORTS: Record<SortKey, (a: Wine, b: Wine) => number> = {
 
 export function locationLine(w: Wine): string {
   if (w.kc === null || w.home === null) return bottles(w.qty);
-  if (w.qty === 0) return "Finished";
+  if (w.qty === 0) return w.coming > 0 ? `${bottles(w.coming)} on the way` : "Finished";
   const at = ([["K Cellars", w.kc], ["Home", w.home]] as const).filter(([, n]) => n > 0);
   if (at.length === 0) return bottles(w.qty);
   // All in one place: "3 bottles · K Cellars"; split: "3 bottles · K Cellars 1 · Home 2".
@@ -356,7 +357,7 @@ export default function Cellar() {
     if (f.loc === "free") return s + freeOf(w, held.get(w.wineId ?? ""));
     if (f.loc.startsWith("unplaced")) return s + unplacedIn(w);
     if (f.loc !== "all" && w.kc !== null && w.home !== null) return s + (f.loc === "Home" ? w.home : w.kc);
-    return s + w.qty;
+    return s + (f.status === "nya" ? comingOf(w) : f.status === "cellar" ? w.qty : ownedOf(w));
   }, 0);
   const filtered = JSON.stringify({ ...f, sort: "" }) !== JSON.stringify({ ...DEFAULTS, sort: "" });
   const range = parseRange(f.price);
@@ -379,7 +380,7 @@ export default function Cellar() {
     return () => document.body.classList.remove("has-fab");
   }, []);
   /** Wines on their way (Not yet arrived): the 📦 Arrivals button shows while there are any. */
-  const onTheWay = useMemo(() => data.wines.filter((w) => w.wineId && (w.status ?? "").toUpperCase() === "NYA" && w.qty > 0).length, [data.wines]);
+  const onTheWay = useMemo(() => data.wines.filter((w) => w.wineId && comingOf(w) > 0).length, [data.wines]);
   const toggle = (id: string) =>
     setPicked((p) => {
       const s = new Set(p);

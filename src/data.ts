@@ -1,7 +1,7 @@
 // Turns raw Excel table values into typed records. Columns are matched by header
 // name, so the order of columns in the spreadsheet never matters.
 
-import { COL_HOME, COL_KC, SPOT_COLUMN } from "./locations";
+import { COL_COMING, COL_HOME, COL_KC, SPOT_COLUMN } from "./locations";
 import type { BlindGuess } from "./blindmodel";
 
 export type Cell = string | number | boolean | null;
@@ -138,6 +138,11 @@ export interface Wine {
   /** Bottles at K Cellars / Home; null if the table has no location columns. */
   kc: number | null;
   home: number | null;
+  /**
+   * Bottles on their way on top of these ("On the Way" column): they aren't in qty, kc or home.
+   * A wine whose every bottle is on its way has the status NYA instead, with the bottles in qty.
+   */
+  coming: number;
   /** Legacy free-text location (replaced by kc/home). */
   loc: string | null;
   /** Year bought ("Year Purchased" column, filled in automatically for wines added in the app). */
@@ -177,6 +182,7 @@ export function toWine(r: Record<string, Cell>): Wine {
     qty: COL_KC in r && COL_HOME in r ? count(r[COL_KC]) + count(r[COL_HOME]) || count(r["Qty"]) : num(r["Qty"]) ?? 0,
     kc: COL_KC in r ? count(r[COL_KC]) : null,
     home: COL_HOME in r ? count(r[COL_HOME]) : null,
+    coming: count(r[COL_COMING] ?? null),
     loc: str(r["Loc"]),
     yearPurchased: yearCell(r["Year Purchased"]),
     // These columns are added the first time a bottle is put in a box or rack.

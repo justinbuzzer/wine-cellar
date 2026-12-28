@@ -1,13 +1,13 @@
-// Arrivals: the wines on their way (Not yet arrived), grouped by order. Tick what came,
-// or let a photo of the bottles or the delivery note tick it; choose where it goes; then
-// one tap marks it arrived, puts it in its box and ticks its Group Buy line. Bottles in
+// Arrivals: the wines on their way, grouped by order. Tick what came (− + when it's only
+// some of a wine's bottles; the rest stay on the way), or let a photo of the bottles or the
+// delivery note tick and count it; choose where it goes; then one tap marks it arrived, puts it in its box and ticks its Group Buy line. Bottles in
 // the photo that weren't on their way can go straight into Add a purchase.
 
 import { Icon } from "../icons";
 import { useMemo, useState } from "react";
 import { lastPurchaseOf } from "../corrections";
 import { shortName, type Wine } from "../data";
-import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../groupbuys";
+import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows, type Came } from "../groupbuys";
 import { markArrived, undoArrived } from "../inventory";
 import { groupBottles, planInvoice, type Invoice } from "../invoicemodel";
 import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";
@@ -17,9 +17,8 @@ import type { Purchase } from "../purchasemodel";
 import type { GbRow } from "../groupbuymodel";
 import { seedPurchase } from "../purchaseseed";
 import { go, href } from "../router";
-import { spotName } from "../spots";
+import { comingOf, onOrder, spotName } from "../spots";
 import { describeError, useWorkbook } from "../store";
-import { isNya } from "../stocktakemodel";
 import { bottles, celebrate, Modal, TypeDot, useToast } from "../ui";
 import PurchasePhotos from "./PurchasePhotos";
 import { NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
@@ -50,7 +49,9 @@ const fmtDay = (iso: string | null) =>
 export function ordersOf(wines: Wine[], purchases: Purchase[], groupBuys: GbRow[]): Order[] {
   const m = new Map<string, Order>();
   for (const w of wines) {
-    const gb = groupBuys.find((r) => r.wineId === w.wineId);
+    // The Group Buy still to come; a wine you also have may have come in an earlier one.
+    const lines = groupBuys.filter((r) => r.wineId === w.wineId);
+    const gb = lines.find((r) => !r.arrived) ?? (onOrder(w) ? lines[0] : undefined);
     const p = gb ? null : lastPurchaseOf(purchases, w.wineId ?? "");
     const key = gb ? `gb|${gb.groupId}` : p ? `p|${p.source ?? ""}|${p.date ?? ""}` : `w|${(w.source ?? "").toLowerCase()}`;
     const title = gb
@@ -77,10 +78,12 @@ export default function Arrivals() {
   const toast = useToast();
   const resolveSpot = useResolveSpot();
   const file = data.file.id;
-  const waiting = useMemo(() => data.wines.filter((w) => w.wineId && isNya(w) && w.qty > 0), [data.wines]);
+  const waiting = useMemo(() => data.wines.filter((w) => w.wineId && comingOf(w) > 0), [data.wines]);
   const orders = useMemo(() => ordersOf(waiting, data.purchases, data.groupBuys), [waiting, data.purchases, data.groupBuys]);
 
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  /** How many of a wine came, when it isn't all of them. */
+  const [came, setCame] = useState<Record<string, number>>({});
   /** Bottles of each wine seen in the photos. */
   const [seen, setSeen] = useState<Map<string, number>>(new Map());
   /** In a photo, but not on its way. */
@@ -99,7 +102,10 @@ export default function Arrivals() {
   const homeOnly = chosen.length > 0 && chosen.every((w) => (w.home ?? 0) > 0 && (w.kc ?? 0) === 0);
   const loc: Location = locPick ?? (!isActive("K Cellars") || (homeOnly && isActive("Home")) ? "Home" : "K Cellars");
   const boxFor = (w: Wine) => (w.wineId! in own ? own[w.wineId!] : spot);
-  const total = chosen.reduce((s, w) => s + w.qty, 0);
+  const cameOf = (w: Wine) => Math.min(came[w.wineId!] ?? comingOf(w), comingOf(w));
+  const total = chosen.reduce((s, w) => s + cameOf(w), 0);
+  /** Bottles of the ticked wines that didn't come this time. */
+  const later = chosen.reduce((s, w) => s + comingOf(w) - cameOf(w), 0);
 
   const toggle = (ids: string[], on: boolean) =>
     setTicked((t) => {
@@ -136,6 +142,8 @@ export default function Arrivals() {
       } else more.push({ ...f, key: `${Date.now()}-${more.length}-${bottleTitle(f.label)}` });
     }
     setSeen(nextSeen);
+    // The photo's count is how many came (up to what's on the way); − + changes it.
+    setCame((c) => ({ ...c, ...Object.fromEntries([...hits].map((id) => [id, nextSeen.get(id)!])) }));
     toggle([...hits], true);
     setExtras((e) => [...e, ...more]);
     toast({
@@ -156,20 +164,21 @@ export default function Arrivals() {
       return resolved.get(s) ?? null;
     };
     const before = chosen.map((w) => ({ ...w }));
+    const gone: Came[] = chosen.map((w) => ({ wineId: w.wineId!, n: cameOf(w), left: comingOf(w) - cameOf(w) }));
     const gbBefore = data.groupBuys;
     try {
       for (const w of chosen) {
         setStep(`${done + 1} of ${chosen.length}`);
-        putWine(await markArrived(file, w.wineId!, loc, await resolve(boxFor(w))));
+        putWine(await markArrived(file, w.wineId!, loc, await resolve(boxFor(w)), cameOf(w)));
         done++;
       }
       // Their Group Buy lines (where you bought them in one) have arrived too.
-      const gb = await arriveGroupBuyWines(file, chosen.map((w) => w.wineId!)).catch(() => null);
+      const gb = await arriveGroupBuyWines(file, gone).catch(() => null);
       if (gb) putGroupBuys(gb);
       const ticked = gb ? newlyArrived(gbBefore, gb) : [];
       celebrate("arrive");
       toast({
-        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${placeName(loc)} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.`,
+        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${placeName(loc)} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.${later ? ` ${later} still on the way.` : ""}`,
         action: {
           label: "Undo",
           run: async () => {
@@ -185,6 +194,7 @@ export default function Arrivals() {
       });
       setTicked(new Set());
       setSeen(new Map());
+      setCame({});
       setOwn({});
     } catch (e) {
       toast({ text: `${done} of ${chosen.length} marked as arrived, then: ${describeError(e)}`, error: true });
@@ -224,7 +234,7 @@ export default function Arrivals() {
       <div className="card-head">
         <h2 className="st-title">Arrivals</h2>
         <span className="muted small">
-          {waiting.length} wine{waiting.length === 1 ? "" : "s"} · {bottles(waiting.reduce((s, w) => s + w.qty, 0))} on the way
+          {waiting.length} wine{waiting.length === 1 ? "" : "s"} · {bottles(waiting.reduce((s, w) => s + comingOf(w), 0))} on the way
         </span>
       </div>
 
@@ -253,7 +263,15 @@ export default function Arrivals() {
               <button type="button" className="link small" onClick={() => toggle(ids, !all)}>{all ? "Untick all" : "Tick all"}</button>
             </div>
             {o.wines.map((w) => (
-              <WineTick key={w.wineId} w={w} on={ticked.has(w.wineId!)} seen={seen.get(w.wineId!)} onToggle={() => toggle([w.wineId!], !ticked.has(w.wineId!))} />
+              <WineTick
+                key={w.wineId}
+                w={w}
+                on={ticked.has(w.wineId!)}
+                seen={seen.get(w.wineId!)}
+                came={cameOf(w)}
+                onCame={(n) => setCame((c) => ({ ...c, [w.wineId!]: n }))}
+                onToggle={() => toggle([w.wineId!], !ticked.has(w.wineId!))}
+              />
             ))}
           </section>
         );
@@ -290,7 +308,7 @@ export default function Arrivals() {
             {chosen.map((w) => (
               <div key={w.wineId} className="ar-row">
                 <span className="ar-name">
-                  <TypeDot type={w.type} /> {w.producer} {shortName(w)} {w.vintage ?? ""} <span className="muted">×{w.qty}</span>
+                  <TypeDot type={w.type} /> {w.producer} {shortName(w)} {w.vintage ?? ""} <span className="muted">×{cameOf(w)}</span>
                 </span>
                 <button type="button" className="chip-btn ar-box" onClick={() => setEditing(w)} aria-label={`Box for ${w.producer ?? ""} ${shortName(w)}`}>
                   {boxText(boxFor(w))}
@@ -302,11 +320,12 @@ export default function Arrivals() {
       )}
 
       {chosen.length > 0 && (
-        <div className="save-bar ar-bar">
+        <div className={`save-bar ar-bar${later > 0 ? " split" : ""}`}>
           {/* Where they'll go, with a way down to change it (the list can be long). */}
           <button type="button" className="link small ar-dest" onClick={() => document.getElementById("ar-where")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
             {placeName(loc)} · {boxText(spot)} ▾
           </button>
+          {later > 0 && <span className="muted small">{later} still on the way</span>}
           <button className="primary" disabled={busy} onClick={() => void save()}>
             {busy ? `Saving ${step}…` : `✓ ${chosen.length} wine${chosen.length === 1 ? "" : "s"} arrived · ${bottles(total)}`}
           </button>
@@ -325,20 +344,33 @@ export default function Arrivals() {
   );
 }
 
-function WineTick({ w, on, seen, onToggle }: { w: Wine; on: boolean; seen: number | undefined; onToggle: () => void }) {
-  const short = seen !== undefined && seen < w.qty;
+/** A wine on its way. Ticked with more than one bottle to come, − + say how many did. */
+function WineTick({ w, on, seen, came, onCame, onToggle }: { w: Wine; on: boolean; seen: number | undefined; came: number; onCame: (n: number) => void; onToggle: () => void }) {
+  const all = comingOf(w);
+  const title = `${w.producer ?? ""} ${shortName(w)}`;
   return (
-    <label className={`ar-row ar-tick${on ? " on" : ""}`}>
-      <input type="checkbox" checked={on} onChange={onToggle} />
-      <span className="ar-name">
-        <TypeDot type={w.type} /> {w.producer} {shortName(w)} {w.vintage ?? ""}
-      </span>
+    <div className={`ar-row${on ? " on" : ""}`}>
+      <label className="ar-tick">
+        <input type="checkbox" checked={on} onChange={onToggle} />
+        <span className="ar-name">
+          <TypeDot type={w.type} /> {w.producer} {shortName(w)} {w.vintage ?? ""}
+        </span>
+      </label>
+      {/* More in the photo than were ordered: worth a look. */}
       {seen !== undefined && (
-        <span className={`ar-seen${short ? " warn" : ""}`} title={short ? `The photo shows ${seen} of ${w.qty}; all ${w.qty} will be marked arrived.` : undefined}>
-          <Icon name="camera" /> {short ? `${seen} of ${w.qty}` : seen}
+        <span className={`ar-seen${seen > all ? " warn" : ""}`} aria-label={`${seen} in the photo`}>
+          <Icon name="camera" /> {seen}
         </span>
       )}
-      <span className="muted">×{w.qty}</span>
-    </label>
+      {on && all > 1 ? (
+        <span className="ar-count">
+          <button type="button" disabled={came <= 1} onClick={() => onCame(came - 1)} aria-label={`One fewer of ${title} came`}>−</button>
+          <span aria-live="polite">{came === all ? `all ${all}` : `${came} of ${all}`}</span>
+          <button type="button" disabled={came >= all} onClick={() => onCame(came + 1)} aria-label={`One more of ${title} came`}>+</button>
+        </span>
+      ) : (
+        <span className="muted">×{all}</span>
+      )}
+    </div>
   );
 }

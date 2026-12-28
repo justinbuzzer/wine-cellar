@@ -11,9 +11,8 @@ import { showInNotes } from "./Notes";
 import { go, href } from "../router";
 import { useWorkbook } from "../store";
 import { readPastStocktakes, useStocktake } from "../stocktake";
-import { isNya } from "../stocktakemodel";
 import { localToday, reservations, tastingDay, tastingTitle } from "../reservemodel";
-import { columnLetters, drawnRows, hasGrid } from "../spots";
+import { columnLetters, comingOf, drawnRows, hasGrid } from "../spots";
 import { monthsBetween } from "../prefs";
 
 import { FoldCard, TypeDot, typeColour } from "../ui";
@@ -66,7 +65,7 @@ function ToDo() {
 
   const today = localToday();
   const items: Todo[] = [];
-  const onTheWay = data.wines.filter((w) => w.wineId && isNya(w) && w.qty > 0).length;
+  const onTheWay = data.wines.filter((w) => w.wineId && comingOf(w) > 0).length;
   if (onTheWay) items.push({ icon: "box", text: `${onTheWay} wine${onTheWay === 1 ? "" : "s"} on the way`, go: "Arrivals", to: "arrivals" });
 
   // The next tasting within two weeks that still has bottles to fetch.

@@ -19,7 +19,7 @@ export default function Help() {
 
   const answers: (Answer | false)[] = [
     { q: "Add bottles I've bought", a: <>In the Cellar, tap <b>＋ Add</b>. Photograph the bottles or the invoice and the wines fill themselves in, or type them in. Bottles still on their way can be ticked <b>Not yet arrived</b>.</> },
-    { q: "Mark bottles as arrived", a: <>When something is on its way, the Cellar shows a box button with how many. Tap it, tick what came, and choose where it goes.</> },
+    { q: "Mark bottles as arrived", a: <>When something is on its way, the Cellar shows a box button with how many. Tap it, tick what came, and choose where it goes. Only some of a wine came? Use − and + beside it: the rest stay on the way.</> },
     { q: "Open a bottle", a: <>On the wine's page, tap <b>Open a bottle</b>. To open several at once, tap the glass at the top of the Cellar (on a phone, the round button) and photograph them.</> },
     { q: "Write a tasting note", a: <>In Notes, tap the pen. After opening a bottle, the wine's page offers <b>Write a tasting note</b> with the wine filled in.</> },
     { q: "Pick several wines at once", a: <>In the Cellar, press and hold a wine until it's ticked, then tap others. A bar at the bottom offers what you can do with them.</> },

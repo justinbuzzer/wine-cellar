@@ -3,6 +3,7 @@
 // whose producer is "Torbreck" (ignoring capitals, accents and punctuation).
 
 import { norm, type Tasting, type Wine } from "./data";
+import { ownedOf } from "./spots";
 
 export function producerKey(producer: string | null | undefined): string {
   return norm(producer);
@@ -65,7 +66,7 @@ export function producerGroups(wines: Wine[], notes: Pick<Tasting, "producer">[]
       // The cellar's spelling wins.
       name: commonest(g.spellings.size ? g.spellings : g.noteSpellings),
       wines: g.wines,
-      bottles: g.wines.reduce((s, w) => s + w.qty, 0),
+      bottles: g.wines.reduce((s, w) => s + ownedOf(w), 0),
       notes: g.notes,
     }))
     .sort((a, b) => b.wines.length - a.wines.length || b.notes - a.notes || a.name.localeCompare(b.name));

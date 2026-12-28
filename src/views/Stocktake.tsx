@@ -13,7 +13,7 @@ import {
   updateStocktake, useStocktake, useStocktakeSync, type PastStocktake,
 } from "../stocktake";
 import {
-  buildPlan, countList, differences, expectedAt, isNya, keyOf, LOC_SLUG, locFromSlug, LOCS, missingReasons, newStocktake,
+  buildPlan, countList, differences, expectedAt, isNya, keyOf, LOC_SLUG, locFromSlug, LOCS, missingReasons, newStocktake, planCame,
   parseKey, planTotals, progress, reasonLabel, reasonsFor, wineLabel, type CountEntry, type Diff, type Plan, type Stocktake as St,
 } from "../stocktakemodel";
 import { bottles, ChipGroup, FilterHeader, TypeDot, useToast, FilterChip } from "../ui";
@@ -514,6 +514,8 @@ function Review() {
   const moves = diffs.filter((d) => d.moved > 0 && d.loc === "K Cellars");
   const fewer = diffs.filter((d) => d.rest < 0);
   const more = diffs.filter((d) => d.rest > 0);
+  const came = diffs.filter((d) => d.arrived > 0);
+  const stillComing = (id: string) => diffs.reduce((s, d) => s + (d.wineId === id ? d.waiting : 0), 0);
   const locked = !!st.plan;
   const unchecked = LOCS.filter((loc) => !isSetUp(data.layout, loc)).map((loc) => {
     const ws = countList(data.wines, loc).expected.filter((w) => !st.counts[keyOf(loc, w.wineId!)]);
@@ -550,7 +552,7 @@ function Review() {
       const r = await applyPlan(file, st!, plan, (step) => setPhase({ kind: "applying", step }));
       lastApplied = { changed: r.changed, skipped: r.skipped };
       // Not-yet-arrived wines found in the count have arrived: tick their Group Buy lines too.
-      const arrived = plan.wines.filter((w) => w.clearNya).map((w) => w.wineId);
+      const arrived = planCame(plan);
       if (arrived.length) await arriveGroupBuyWines(file, arrived).catch(() => null);
       try {
         await endStocktake(file);
@@ -638,13 +640,21 @@ function Review() {
         </section>
       )}
 
-      {arrivals.length > 0 && (
+      {arrivals.length + came.length > 0 && (
         <section className="card st-review">
           <h3>Arrived</h3>
           {arrivals.map((a) => (
             <div className="st-diff" key={a.key}>
               <div className="st-name">{wineLabel(byId.get(a.wineId), a.wineId)}</div>
-              <div className="muted small">Found {bottles(a.counted)} at {a.loc}; will be marked as arrived</div>
+              <div className="muted small">
+                Found {bottles(a.counted)} at {placeName(a.loc)}{stillComing(a.wineId) ? ` · ${stillComing(a.wineId)} still on the way` : ""}
+              </div>
+            </div>
+          ))}
+          {came.map((d) => (
+            <div className="st-diff" key={d.key}>
+              <div className="st-name">{wineLabel(byId.get(d.wineId), d.wineId)}</div>
+              <div className="muted small">{bottles(d.arrived)} of the ones on the way, at {placeName(d.loc)}</div>
             </div>
           ))}
         </section>
@@ -719,7 +729,8 @@ function DiffRow({ d, wine, st, file, locked }: { d: Diff; wine: Wine | undefine
       <div className="muted small">
         {placeName(d.loc)}: listed {d.expected}, counted {d.counted}
         {d.moved > 0 && ` · ${d.moved} moved`}
-        {d.moved > 0 ? ` · ${Math.abs(d.rest)} to explain` : ""}
+        {d.arrived > 0 && ` · ${d.arrived} arrived`}
+        {d.moved + d.arrived > 0 ? ` · ${Math.abs(d.rest)} to explain` : ""}
       </div>
       <ChipGroup
         label={`Why ${d.rest < 0 ? "fewer" : "more"}`}

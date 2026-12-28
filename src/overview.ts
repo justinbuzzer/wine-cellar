@@ -3,6 +3,7 @@
 import type { Tasting, Wine } from "./data";
 import type { Opening } from "./historymodel";
 import { isBlend } from "./notesearch";
+import { comingOf, ownedOf } from "./spots";
 
 export interface Bar {
   key: string;
@@ -37,7 +38,7 @@ function group(wines: Wine[], keyOf: (w: Wine) => string, order?: string[]): Bar
   for (const w of wines) {
     const k = keyOf(w);
     const g = m.get(k) ?? { bottles: 0, wines: 0 };
-    g.bottles += w.qty;
+    g.bottles += ownedOf(w);
     g.wines += 1;
     m.set(k, g);
   }
@@ -76,19 +77,18 @@ export function vintageBuckets(wines: Wine[]): string[] {
 
 /** `typeOrder` is the display order for wine types (TYPE_ORDER in winelist.ts). */
 export function cellarStats(all: Wine[], typeOrder: string[]): CellarStats {
-  const current = all.filter((w) => w.qty > 0);
+  const current = all.filter((w) => ownedOf(w) > 0);
   const arrived = current.filter((w) => w.status !== "NYA");
-  const nya = current.filter((w) => w.status === "NYA");
   const sum = (xs: Wine[], f: (w: Wine) => number) => xs.reduce((s, w) => s + f(w), 0);
 
   const vintageOrder = vintageBuckets(current);
 
   return {
     wines: current.length,
-    bottles: sum(current, (w) => w.qty),
-    nyaBottles: sum(nya, (w) => w.qty),
-    value: Math.round(sum(current, (w) => (w.price ?? 0) * w.qty)),
-    bottlesWithoutPrice: sum(current.filter((w) => w.price === null), (w) => w.qty),
+    bottles: sum(current, ownedOf),
+    nyaBottles: sum(current, comingOf),
+    value: Math.round(sum(current, (w) => (w.price ?? 0) * ownedOf(w))),
+    bottlesWithoutPrice: sum(current.filter((w) => w.price === null), ownedOf),
     kc: sum(arrived, (w) => w.kc ?? 0),
     home: sum(arrived, (w) => w.home ?? 0),
     byType: group(current, (w) => w.type ?? "Other", typeOrder),

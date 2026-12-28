@@ -5,18 +5,18 @@
 import { config } from "./config";
 import { headersOf, recordFrom, toWine, type Cell, type Wine } from "./data";
 import { withSession, type TableSnapshot, type Workbook } from "./graph";
-import { COL_HOME, COL_KC, LOCATION_COLUMN, placeName, QTY_FORMULA, SPOT_COLUMN, type Location } from "./locations";
+import { COL_COMING, COL_HOME, COL_KC, LOCATION_COLUMN, placeName, QTY_FORMULA, SPOT_COLUMN, type Location } from "./locations";
 import { appendRow, locateById, nextId, setCells, type Located } from "./tableops";
 import { findQtyIssues, type QtyIssue } from "./bottlecheck";
 import { colLetter } from "./sheet";
-import { changeSpots, formatSpots, parseSpots, putIn, takeFrom, type Placement } from "./spots";
+import { changeSpots, formatSpots, onOrder, parseSpots, putIn, takeFrom, type Placement } from "./spots";
 
 const TABLE = config.tables.inventory;
 
 export { SPOT_COLUMN };
 
 /** Columns the app manages itself; edits never write these directly. */
-const protectedCols = () => new Set(["WineID", "Qty", COL_KC, COL_HOME, SPOT_COLUMN["K Cellars"], SPOT_COLUMN.Home]);
+const protectedCols = () => new Set(["WineID", "Qty", COL_KC, COL_HOME, COL_COMING, SPOT_COLUMN["K Cellars"], SPOT_COLUMN.Home]);
 
 /** Adds the K Cellars Box / Home Rack columns at the end of Inventory if missing; returns a fresh read. */
 export async function withSpotColumns(wb: Workbook, snap: TableSnapshot): Promise<TableSnapshot> {
@@ -58,12 +58,26 @@ const count = (v: Cell) => (typeof v === "number" ? v : Number(v) || 0);
 /** Year the wine was bought. Added to the end of the Inventory table the first time it's needed. */
 export const COL_YEAR = "Year Purchased";
 
-/** Makes sure the Inventory table has a Year Purchased column; returns a fresh read of the table. */
-async function withYearColumn(wb: Workbook, snap: TableSnapshot): Promise<TableSnapshot> {
-  if (headersOf(snap.values[0]).includes(COL_YEAR)) return snap;
-  await wb.addTableColumn(TABLE, [[COL_YEAR], ...snap.values.slice(1).map(() => [""])]);
+/** Makes sure the Inventory table has this column (added at its end); returns a fresh read of the table. */
+async function withColumn(wb: Workbook, snap: TableSnapshot, header: string): Promise<TableSnapshot> {
+  if (headersOf(snap.values[0]).includes(header)) return snap;
+  await wb.addTableColumn(TABLE, [[header], ...snap.values.slice(1).map(() => [""])]);
   return wb.readTable(TABLE);
 }
+const withYearColumn = (wb: Workbook, snap: TableSnapshot) => withColumn(wb, snap, COL_YEAR);
+export const withComingColumn = (wb: Workbook, snap: TableSnapshot) => withColumn(wb, snap, COL_COMING);
+
+/** What a wine's row says now: bottles counted at each place, on the way on top of them, and whether it's all on order. */
+function stockAt(at: Located) {
+  return {
+    kc: count(at.row[at.col(COL_KC)]),
+    home: count(at.row[at.col(COL_HOME)]),
+    coming: at.headers.includes(COL_COMING) ? count(at.row[at.col(COL_COMING)]) : 0,
+    nya: at.headers.includes("Status") && onOrder({ status: String(at.row[at.col("Status")] ?? "") }),
+  };
+}
+/** An empty cell reads better than 0 in a column that's mostly empty. */
+const comingCell = (n: number): Cell => (n > 0 ? n : "");
 
 export function result(at: Located): Wine {
   if (at.headers.includes(COL_KC) && at.headers.includes(COL_HOME)) {
@@ -151,9 +165,10 @@ export function moveBottles(itemId: string, moves: Move[]): Promise<Wine[]> {
 }
 
 /**
- * A purchase of a wine you already have: adds bottles at one location, optionally
- * updates its price, and marks it Not yet arrived only if it currently has no
- * bottles (Status is per wine, so bottles already in the cellar stay visible).
+ * A purchase of a wine you already have, at one location; optionally updates its price.
+ * Not yet arrived: with none here the wine itself is Not yet arrived; with some here the
+ * new ones are counted apart, in On the Way. The other way round too: bottles in hand of a
+ * wine still on order leave that order on the way.
  */
 export function receiveBottles(
   itemId: string,
@@ -161,47 +176,100 @@ export function receiveBottles(
   where: Location,
   bottles: number,
   opts: { price?: number | null; notYetArrived?: boolean; yearPurchased?: number | null; spot?: string | null },
-): Promise<{ wine: Wine; markedNya: boolean }> {
+): Promise<Wine> {
   return withSession(itemId, async (wb) => {
     let snap = await wb.readTable(TABLE);
     if (opts.yearPurchased) snap = await withYearColumn(wb, snap);
-    if (opts.spot) snap = await withSpotColumns(wb, snap);
-    const at = locateById(snap, "WineID", wineId, "Wine");
+    if (opts.spot && !opts.notYetArrived) snap = await withSpotColumns(wb, snap);
+    let at = locateById(snap, "WineID", wineId, "Wine");
     requireLocations(at.headers);
-    const kc = count(at.row[at.col(COL_KC)]);
-    const home = count(at.row[at.col(COL_HOME)]);
-    const changes: Record<string, Cell> = countCells(at, where, (where === "Home" ? home : kc) + bottles, { to: opts.spot ?? null });
+    const { kc, home, coming, nya } = stockAt(at);
+    const apart = opts.notYetArrived ? !nya && kc + home + coming > 0 : nya && kc + home > 0;
+    if (apart) at = locateById(await withComingColumn(wb, snap), "WineID", wineId, "Wine");
+    let changes: Record<string, Cell>;
+    if (!apart) {
+      changes = countCells(at, where, (where === "Home" ? home : kc) + bottles, { to: opts.notYetArrived ? null : opts.spot ?? null });
+      if (opts.notYetArrived) changes["Status"] = "NYA";
+    } else if (opts.notYetArrived) {
+      changes = { [COL_COMING]: coming + bottles };
+    } else {
+      changes = { Status: "", [COL_COMING]: coming + kc + home, ...hereCells(at, where, bottles, opts.spot ?? null) };
+    }
     if (opts.price !== undefined && opts.price !== null) changes["Price"] = opts.price;
-    const markedNya = !!opts.notYetArrived && kc + home === 0;
-    if (markedNya) changes["Status"] = "NYA";
     // Keeps the year of the first purchase; fills it in only if it's blank.
     if (opts.yearPurchased && String(at.row[at.col(COL_YEAR)] ?? "").trim() === "") changes[COL_YEAR] = opts.yearPurchased;
     await setCells(wb, at, changes);
-    return { wine: result(at), markedNya };
+    return result(at);
+  });
+}
+
+/** Counts for a wine whose only bottles here are `n` at `where`, in `spot` (null: not placed). */
+function hereCells(at: Located, where: Location, n: number, spot: string | null): Record<string, Cell> {
+  const cells: Record<string, Cell> = { [COL_KC]: 0, [COL_HOME]: 0, [LOCATION_COLUMN[where]]: n };
+  for (const loc of ["K Cellars", "Home"] as Location[]) {
+    if (!at.headers.includes(SPOT_COLUMN[loc])) continue;
+    // No box chosen: one already noted for exactly these bottles stays.
+    if (loc === where && !spot && count(at.row[at.col(LOCATION_COLUMN[loc])]) === n) continue;
+    cells[SPOT_COLUMN[loc]] = loc === where && spot ? formatSpots([{ spot, n }], n) : "";
+  }
+  return cells;
+}
+
+/**
+ * Bottles on their way have come: `n` of them (all, unless said), to `where` and into `spot`.
+ * The rest stay on the way.
+ */
+export function markArrived(itemId: string, wineId: string, where: Location, spot: string | null = null, n?: number): Promise<Wine> {
+  return withSession(itemId, async (wb) => {
+    let snap = await wb.readTable(TABLE);
+    if (spot) snap = await withSpotColumns(wb, snap);
+    let at = locateById(snap, "WineID", wineId, "Wine");
+    if (!at.headers.includes(COL_KC) || !at.headers.includes(COL_HOME)) {
+      await setCells(wb, at, { Status: "" });
+      return result(at);
+    }
+    const { kc, home, coming, nya } = stockAt(at);
+    const waiting = coming + (nya ? kc + home : 0);
+    const come = n ?? waiting;
+    if (come > waiting) {
+      throw new Error(`Only ${waiting} bottle${waiting === 1 ? " is" : "s are"} on the way. Reload and try again.`);
+    }
+    const left = waiting - come;
+    if (left > 0 && !at.headers.includes(COL_COMING)) at = locateById(await withComingColumn(wb, snap), "WineID", wineId, "Wine");
+    const changes: Record<string, Cell> = nya
+      ? { Status: "", ...hereCells(at, where, come, spot) }
+      : countCells(at, where, (where === "Home" ? home : kc) + come, { to: spot });
+    if (at.headers.includes(COL_COMING)) changes[COL_COMING] = comingCell(left);
+    await setCells(wb, at, changes);
+    return result(at);
+  });
+}
+
+/** Sets how many bottles are on the way on top of the ones here (an order that came up short, or was cancelled). */
+export function setComing(itemId: string, wineId: string, n: number): Promise<Wine> {
+  return withSession(itemId, async (wb) => {
+    const at = locateById(await withComingColumn(wb, await wb.readTable(TABLE)), "WineID", wineId, "Wine");
+    await setCells(wb, at, { [COL_COMING]: comingCell(Math.max(0, n)) });
+    return result(at);
   });
 }
 
 /**
- * Clears "NYA". If the bottles went Home, moves them from K Cellars to Home.
- * With a `spot`, the not-placed bottles there (the ones that just arrived) go into it.
+ * An order that hasn't arrived was changed: `delta` more or fewer bottles on the way.
+ * Fewer come off the bottles on the way, then off `where` (orders from before On the Way was kept).
  */
-export function markArrived(itemId: string, wineId: string, where: Location, spot: string | null = null): Promise<Wine> {
+export async function changeOrdered(itemId: string, wineId: string, where: Location, delta: number): Promise<Wine> {
+  if (delta > 0) return receiveBottles(itemId, wineId, where, delta, { notYetArrived: true });
   return withSession(itemId, async (wb) => {
-    let snap = await wb.readTable(TABLE);
-    if (spot) snap = await withSpotColumns(wb, snap);
-    const at = locateById(snap, "WineID", wineId, "Wine");
-    const changes: Record<string, Cell> = { Status: "" };
-    if (at.headers.includes(COL_KC) && at.headers.includes(COL_HOME)) {
-      const kc = count(at.row[at.col(COL_KC)]);
-      const home = count(at.row[at.col(COL_HOME)]);
-      if (where === "Home" && kc > 0) {
-        Object.assign(changes, countCells(at, "K Cellars", 0), countCells(at, "Home", home + kc, { to: spot }));
-      } else if (spot && at.headers.includes(SPOT_COLUMN[where])) {
-        const total = where === "Home" ? home : kc;
-        const p = parseSpots(at.row[at.col(SPOT_COLUMN[where])], total);
-        changes[SPOT_COLUMN[where]] = formatSpots(putIn({ ...p, unplaced: 0 }, p.unplaced, spot).spots, total);
-      }
-    }
+    const at = locateById(await wb.readTable(TABLE), "WineID", wineId, "Wine");
+    requireLocations(at.headers);
+    const { kc, home, coming } = stockAt(at);
+    const off = Math.min(coming, -delta);
+    const changes: Record<string, Cell> = off > 0 ? { [COL_COMING]: comingCell(coming - off) } : {};
+    const rest = -delta - off;
+    const now = where === "Home" ? home : kc;
+    if (rest > now) throw new Error(`There ${now === 1 ? "is" : "are"} only ${now} bottle${now === 1 ? "" : "s"} at ${placeName(where)}.`);
+    if (rest > 0) Object.assign(changes, countCells(at, where, now - rest));
     await setCells(wb, at, changes);
     return result(at);
   });
@@ -214,6 +282,7 @@ export function undoArrived(itemId: string, before: Wine): Promise<Wine> {
     const cells: Record<string, Cell> = { Status: before.status ?? "" };
     if (at.headers.includes(COL_KC)) cells[COL_KC] = before.kc ?? 0;
     if (at.headers.includes(COL_HOME)) cells[COL_HOME] = before.home ?? 0;
+    if (at.headers.includes(COL_COMING)) cells[COL_COMING] = comingCell(before.coming);
     for (const loc of ["K Cellars", "Home"] as Location[]) {
       if (at.headers.includes(SPOT_COLUMN[loc])) cells[SPOT_COLUMN[loc]] = (loc === "Home" ? before.homeSpots : before.kcSpots) ?? "";
     }

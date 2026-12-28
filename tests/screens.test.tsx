@@ -8,6 +8,7 @@ import App from "../src/App";
 import { backUp } from "../src/backups";
 import { config } from "../src/config";
 import { CrashGuard, crashReport } from "../src/crash";
+import { receiveBottles } from "../src/inventory";
 import { msal } from "../src/auth";
 import { cellarInOneDrive, madeUpCellar } from "./cellar";
 
@@ -163,6 +164,70 @@ describe("whole jobs", () => {
     await until(() => button("Undo"));
     await tap("Undo");
     await until(() => expect(book.everything()).toEqual(before));
+  });
+
+  it("opens a wine kept in both places from Home, whichever screen you use", async () => {
+    await start("open/W0001");
+    await tap(/^Open 1 bottle|^Open a bottle|^Open$/);
+    await until(() => expect(book.rows("Opened")).toHaveLength(2));
+    expect(book.rows("Opened")[1]).toMatchObject({ WineID: "W0001", From: "Home" });
+    expect(book.row("Inventory", "WineID", "W0001")).toMatchObject({ "Qty K Cellars": 3, "Qty Home": 0 });
+  });
+
+  it("takes in part of an order, says what's left, and undoes it", async () => {
+    await start("arrivals");
+    await act(async () => box.querySelector<HTMLElement>(".ar-tick input")!.click());
+    expect(text()).toMatch(/all 2/);
+    await tap(/^One fewer of/);
+    expect(text()).toMatch(/1 of 2/);
+    await tap(/1 wine arrived · 1 bottle$/);
+    await until(() => expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 1, "On the Way": 1 }));
+    await until(() => expect(text()).toMatch(/1 still on the way/));
+    expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["", ""]);
+    await tap("Undo");
+    await until(() => expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "NYA", "Qty K Cellars": 2, "On the Way": "" }));
+  });
+
+  it("shows bottles on the way beside the ones here, and takes them in from the wine's page", async () => {
+    await receiveBottles(file.id, "W0002", "K Cellars", 6, { notYetArrived: true });
+    await start("cellar");
+    await until(() => expect(text()).toMatch(/6 on the way/));
+    await open("wine/W0002");
+    await until(() => expect(text()).toMatch(/On the way6/));
+    button("Open a bottle"); // still the main thing to do
+    await tap("Arrived");
+    await until(() => button("Fewer"));
+    await tap("Fewer");
+    await tap("Fewer");
+    await tap(/4 of 6 arrived at/);
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["On the Way"]).toBe(2));
+  });
+
+  it("a Group Buy marked arrived takes in your share of that order only", async () => {
+    await receiveBottles(file.id, "W0004", "K Cellars", 3, { notYetArrived: true }); // ordered elsewhere too
+    await start("groupbuys");
+    await tap(/^Summer whites/);
+    await until(() => button("Arrived?"));
+    await tap("Arrived?");
+    await until(() => expect(text()).toMatch(/Where are your bottles\?/));
+    await act(async () => [...box.querySelectorAll<HTMLElement>(".modal button.primary, [role=dialog] button.primary")].pop()!.click());
+    await until(() => expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["Yes", "Yes"]));
+    expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 2, "On the Way": 3 });
+  });
+
+  it("choosing Home for a purchase means you have the bottles, unless you say otherwise", async () => {
+    await start("purchase");
+    const nya = () => [...box.querySelectorAll<HTMLLabelElement>("label.switch")].find((l) => /Not yet arrived/.test(l.textContent!))!.querySelector("input")!;
+    expect(nya().checked).toBe(true);
+    await tap("Home");
+    expect(nya().checked).toBe(false);
+    await tap("K Cellars");
+    expect(nya().checked).toBe(true);
+    await tap("Home");
+    await act(async () => nya().click());
+    await tap("K Cellars");
+    await tap("Home");
+    expect(nya().checked).toBe(true);
   });
 
   it("makes the weekly backup once the workbook has been read", async () => {

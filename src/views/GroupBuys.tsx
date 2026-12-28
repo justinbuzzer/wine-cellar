@@ -4,10 +4,10 @@ import { config } from "../config";
 import { formatPrice, norm, shortName, type Cell } from "../data";
 import { changeGroupBuy, today } from "../groupbuys";
 import { friends, groupOrders, isMe, ME, orderTitle, personKey, totals, type GbLine, type GbOrder, type GbPerson } from "../groupbuymodel";
-import { addWine, adjustBottles, moveBottles, updateWine } from "../inventory";
+import { addWine, adjustBottles, changeOrdered, markArrived, moveBottles, updateWine } from "../inventory";
 import { activeLocations, placeName, type Location } from "../locations";
 import { go, href } from "../router";
-import { placementOf } from "../spots";
+import { comingOf, placementOf } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, useToast } from "../ui";
 import { NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
@@ -406,18 +406,26 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
     setError(null);
     try {
       const s = await resolveSpot(spot);
-      // Your bottles were added (not placed) where the purchase said; move them if they went elsewhere.
-      const moves = mine.flatMap((l) => {
+      // Your share comes off the bottles on the way (of this order only: others of the wine stay on theirs).
+      const now = new Map(data.wines.map((w) => [w.wineId, w]));
+      const counted: GbLine[] = [];
+      for (const l of mine) {
+        const wine = now.get(l.wineId);
+        const n = wine ? Math.min(l.mine, comingOf(wine)) : 0;
+        if (n > 0) {
+          const w = await markArrived(data.file.id, l.wineId!, loc, s, n);
+          now.set(l.wineId, w);
+          putWine(w);
+        } else counted.push(l);
+      }
+      // An older order's bottles were counted (not placed) where the purchase said; move them if they went elsewhere.
+      const moves = counted.flatMap((l) => {
         const wine = data.wines.find((w) => w.wineId === l.wineId);
         const from: Location = l.to ?? activeLocations()[0];
         const n = wine ? Math.min(l.mine, placementOf(wine, from).unplaced) : 0;
         return n > 0 && (loc !== from || s) ? [{ wineId: l.wineId!, from: { loc: from, spot: null }, to: { loc, spot: s }, n }] : [];
       });
       if (moves.length) for (const w of await moveBottles(data.file.id, moves)) putWine(w);
-      for (const l of mine) {
-        const wine = data.wines.find((w) => w.wineId === l.wineId);
-        if (wine && (wine.status ?? "").toUpperCase() === "NYA") putWine(await updateWine(data.file.id, wine.wineId!, { Status: "" }));
-      }
       const ok = await run(
         { set: lines.flatMap((l) => l.rows).map((r) => ({ rowId: r.rowId, cells: { Arrived: "Yes", "Arrived Date": today() } })) },
         lines.length === 1 ? `${lineName(lines[0])} arrived.` : `All ${lines.length} wines arrived.`,
@@ -522,7 +530,7 @@ function EditOrder({ order, onClose }: { order: GbOrder; onClose: () => void }) 
         if (delta !== 0) {
           let changed = null;
           if (wineId) {
-            changed = await adjustBottles(data.file.id, wineId, { [to]: delta });
+            changed = line.arrived ? await adjustBottles(data.file.id, wineId, { [to]: delta }) : await changeOrdered(data.file.id, wineId, to, delta);
             putWine(changed);
           } else if (delta > 0) {
             changed = await addWine(

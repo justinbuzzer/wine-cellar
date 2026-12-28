@@ -2,7 +2,7 @@ import { Icon } from "../icons";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { config } from "../config";
 import { formatPrice, shortName, type Tasting, type Wine } from "../data";
-import { adjustBottles, markArrived, undoArrived } from "../inventory";
+import { adjustBottles, markArrived, setComing, undoArrived } from "../inventory";
 import { arriveGroupBuyWines, newlyArrived, unarriveGroupBuyRows } from "../groupbuys";
 import { openBottle, undoOpen } from "../history";
 import { newestOpenings, noteFor } from "../historymodel";
@@ -11,10 +11,9 @@ import { activeLocations, isActive, LOCATIONS, placeName, type Location } from "
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, FoldCard, metaLine, Modal, ScoreBadge, Stepper, TypeDot, typeColour, typeName, useToast } from "../ui";
-import { locationLine } from "./Cellar";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../salesmodel";
-import { boxColour, colourLabel, isSetUp, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
+import { boxColour, colourLabel, comingOf, isSetUp, ownedOf, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
 import BoxMap from "./BoxMap";
 import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
@@ -122,6 +121,9 @@ export default function WineDetail({ id }: { id: string }) {
   const hasLocations = wine.kc !== null && wine.home !== null;
   const at = (l: Location) => (l === "Home" ? wine.home ?? 0 : wine.kc ?? 0);
   const stocked = LOCATIONS.filter((l) => at(l) > 0);
+  /** Bottles on the way, and whether nothing else is left: Mark arrived then takes Open's place. */
+  const way = comingOf(wine);
+  const allComing = way > 0 && ownedOf(wine) === way;
   /** Bottles not reserved for a tasting. */
   const free = freeOf(wine, held);
 
@@ -266,6 +268,15 @@ export default function WineDetail({ id }: { id: string }) {
 
   const showWhere = hasLocations && wine.qty > 0 && !!(isSetUp(data.layout, "K Cellars") || isSetUp(data.layout, "Home") || wine.kcSpots || wine.homeSpots);
 
+  /** Ordered on top of the ones here. */
+  const wayRow = wine.status !== "NYA" && wine.coming > 0 && (
+    <div className="where-row where-way">
+      <span><Icon name="truck" /> On the way</span>
+      <b>{wine.coming}</b>
+      <button className="small" disabled={busy} onClick={() => setDialog("arrived")}>Arrived</button>
+    </div>
+  );
+
   return (
     <>
       <a className="back" href={href("cellar")}>← Cellar</a>
@@ -323,7 +334,7 @@ export default function WineDetail({ id }: { id: string }) {
         {/* With the boxes listed below, the count is said once, here; otherwise a tile per place that has bottles. */}
         <h2>{showWhere ? bottles(wine.qty) : "Bottles"}</h2>
         {showWhere ? null : hasLocations && wine.qty === 0 ? (
-          <p className="muted">Finished</p>
+          wine.coming > 0 ? null : <p className="muted">Finished</p>
         ) : hasLocations ? (
           <div className="bottle-split">
             {activeLocations().filter((l, _, all) => at(l) > 0 || all.every((x) => at(x) === 0)).map((l) => (
@@ -364,6 +375,7 @@ export default function WineDetail({ id }: { id: string }) {
                 )}
               </div>
             ))}
+            {wayRow}
             {/* The map only when asked for: tap "Map" to see the box (or rack) lit up. */}
             {sourcesOf(wine).some((s) => s.spot !== null && isSetUp(data.layout, s.loc)) && (
               <details className="wd-map">
@@ -375,12 +387,13 @@ export default function WineDetail({ id }: { id: string }) {
             )}
           </div>
         )}
+        {!showWhere && wayRow}
         {/* Kept at the bottom of the screen: the main action, Sell, and the rest under More. */}
         <div className="wine-bar">
           {/* Phones: this bar takes the tab dock's place, so it carries the way back. */}
           <a className="wine-bar-back" href={href("cellar")} aria-label="Back to the Cellar" title="Back to the Cellar">←</a>
           {/* Bottles that haven't arrived can be sold, but not drunk: Mark arrived takes Open's place. */}
-          {wine.status === "NYA" ? (
+          {allComing ? (
             <button className="primary" disabled={busy} onClick={() => setDialog("arrived")}>✓ Mark arrived</button>
           ) : (
             <button className="primary" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setDialog("open")}><Icon name="glass" /> Open a bottle</button>
@@ -570,6 +583,10 @@ export default function WineDetail({ id }: { id: string }) {
           lastPurchase={lastPurchaseOf(data.purchases, id)}
           onClose={() => setDialog(null)}
           onRemove={(r) => void remove(r)}
+          onComing={(n) => {
+            const was = wine.coming;
+            void act(() => setComing(itemId, id, n), n ? `${n} on the way now.` : "None on the way now.", () => setComing(itemId, id, was));
+          }}
           onFound={(l, n, chosen) => {
             let spot: string | null = null;
             return act(
@@ -599,23 +616,24 @@ export default function WineDetail({ id }: { id: string }) {
           wine={wine}
           busy={busy}
           onClose={() => setDialog(null)}
-          onSave={(l, chosen) => {
+          onSave={(l, chosen, n) => {
             const before = { ...wine };
+            const left = way - n;
             const gbBefore = data.groupBuys;
             let ticked: string[] = [];
             void act(
               async () => {
-                const w = await markArrived(itemId, id, l, await resolveSpot(chosen));
+                const w = await markArrived(itemId, id, l, await resolveSpot(chosen), n);
                 celebrate("arrive");
                 // Its Group Buy line (if you bought it in one) has arrived too.
-                await arriveGroupBuyWines(itemId, [id]).then((rows) => {
+                await arriveGroupBuyWines(itemId, [{ wineId: id, n, left }]).then((rows) => {
                   if (!rows) return;
                   putGroupBuys(rows);
                   ticked = newlyArrived(gbBefore, rows);
                 }, () => {});
                 return w;
               },
-              `Marked as arrived at ${placeName(l)}.`,
+              left > 0 ? `${bottles(n)} arrived at ${placeName(l)}. ${left} still on the way.` : `Marked as arrived at ${placeName(l)}.`,
               async () => {
                 if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(itemId, ticked));
                 return undoArrived(itemId, before);
@@ -770,7 +788,7 @@ export function formatDay(iso: string | null): string {
  * mistake off its purchase); more is bottles found, not bought (+ Add bottles records a purchase).
  */
 function AdjustDialog({
-  wine, at, busy, lastPurchase, onClose, onRemove, onFound,
+  wine, at, busy, lastPurchase, onClose, onRemove, onFound, onComing,
 }: {
   wine: Wine;
   at: (l: Location) => number;
@@ -779,7 +797,10 @@ function AdjustDialog({
   onClose: () => void;
   onRemove: (r: RemoveRequest) => void;
   onFound: (l: Location, n: number, spot: string | null) => void;
+  /** The number on the way was wrong (an order came up short, or was cancelled). */
+  onComing: (n: number) => void;
 }) {
+  const [way, setWay] = useState<number | null>(null);
   const [loc, setLoc] = useState<Location>(() => LOCATIONS.find((l) => at(l) > 0) ?? LOCATIONS[0]);
   const now = at(loc);
   const [target, setTarget] = useState(now);
@@ -808,14 +829,17 @@ function AdjustDialog({
     <Modal title="Adjust count" onClose={onClose} top>
       <div className="seg">
         {activeLocations().map((l) => (
-          <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>
+          <button key={l} className={way === null && l === loc ? "on" : ""} onClick={() => { setWay(null); pickLoc(l); }}>
             {placeName(l)} ({at(l)})
           </button>
         ))}
+        {wine.coming > 0 && (
+          <button className={way !== null ? "on" : ""} onClick={() => { pickLoc(loc); setWay(wine.coming); }}>On the way ({wine.coming})</button>
+        )}
       </div>
       <div className="adj-row">
         <span>Should be</span>
-        <Stepper value={target} min={min} max={now + 48} onChange={setTarget} />
+        {way !== null ? <Stepper value={way} min={0} max={wine.coming + 48} onChange={setWay} /> : <Stepper value={target} min={min} max={now + 48} onChange={setTarget} />}
       </div>
       {diff < 0 && (
         <>
@@ -849,9 +873,11 @@ function AdjustDialog({
       <div className="actions">
         <button
           className="primary"
-          disabled={busy || diff === 0}
+          disabled={busy || (way !== null ? way === wine.coming : diff === 0)}
           onClick={() =>
-            diff < 0
+            way !== null
+              ? onComing(way)
+              : diff < 0
               ? onRemove({ loc, n: -diff, spot: from, reason, note, purchase: reason === "mistake" && fixPurchase ? lastPurchase : null })
               : onFound(loc, diff, to)
           }
@@ -865,14 +891,21 @@ function AdjustDialog({
 
 function ArrivedDialog({
   wine, busy, onClose, onSave,
-}: { wine: Wine; busy: boolean; onClose: () => void; onSave: (l: Location, spot: string | null) => void }) {
+}: { wine: Wine; busy: boolean; onClose: () => void; onSave: (l: Location, spot: string | null, n: number) => void }) {
+  const way = comingOf(wine);
+  const [n, setN] = useState(way);
   const [loc, setLoc] = useState<Location>(isActive("K Cellars") && ((wine.kc ?? 0) > 0 || !isActive("Home")) ? "K Cellars" : "Home");
   const [spot, setSpot] = useState<string | null>(null);
   return (
     <Modal title="Where did the bottles go?" onClose={onClose}>
-      <p className="muted">{locationLine(wine)}</p>
+      {way > 1 && (
+        <div className="adj-row">
+          <span>How many came</span>
+          <Stepper value={n} min={1} max={way} onChange={setN} />
+        </div>
+      )}
       <div className="seg">
-        {LOCATIONS.map((l) => (
+        {activeLocations().map((l) => (
           <button
             key={l}
             className={l === loc ? "on" : ""}
@@ -887,8 +920,8 @@ function ArrivedDialog({
       </div>
       <SpotSelect loc={loc} value={spot} onChange={setSpot} />
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => onSave(loc, spot)}>
-          {busy ? "Saving…" : `✓ Arrived at ${placeName(loc)}${spot && spot !== NEW_LOOSE ? ` · ${spot}` : ""}`}
+        <button className="primary" disabled={busy} onClick={() => onSave(loc, spot, n)}>
+          {busy ? "Saving…" : `✓ ${n < way ? `${n} of ${way} arrived` : "Arrived"} at ${placeName(loc)}${spot && spot !== NEW_LOOSE ? ` · ${spot}` : ""}`}
         </button>
       </div>
     </Modal>

@@ -4,6 +4,7 @@
 import type { Wine } from "./data";
 import type { Opening } from "./historymodel";
 import type { Sale } from "./salesmodel";
+import { ownedOf } from "./spots";
 
 export interface Spend {
   /** Total paid, in the workbook's currency. */
@@ -25,7 +26,7 @@ export function spendOn(wines: Wine[], history: Opening[], sales: Sale[]): Spend
     if (price === null) unpriced += n;
     else total += n * price;
   };
-  for (const w of wines) add(Math.max(0, w.qty), w.price);
+  for (const w of wines) add(Math.max(0, ownedOf(w)), w.price);
   for (const o of history) {
     const w = o.wineId ? ids.get(o.wineId) : undefined;
     if (w) add(1, o.price ?? w.price);

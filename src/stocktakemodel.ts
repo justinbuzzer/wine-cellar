@@ -112,6 +112,10 @@ export interface Diff {
   moved: number;
   /** What's still unexplained after moves, signed like `change` (may be 0). */
   rest: number;
+  /** Of the bottles found, ones that were on the way (an order that came). */
+  arrived: number;
+  /** An order found only in part: the ones not found, still on the way. */
+  waiting: number;
   /** The other location was counted too (so "moved" isn't offered for the rest). */
   otherCounted: boolean;
 }
@@ -132,17 +136,18 @@ export function differences(st: Stocktake, wines: Wine[]): { diffs: Diff[]; arri
   const byId = new Map(wines.map((w) => [w.wineId, w]));
   const diffs: Diff[] = [];
   const arrivals: Arrival[] = [];
+  const foundAny = (wineId: string) => LOCS.some((l) => (st.counts[keyOf(l, wineId)]?.counted ?? 0) > 0);
   for (const [key, e] of Object.entries(st.counts)) {
     const { loc, wineId } = parseKey(key);
     const w = byId.get(wineId);
     const nya = !!w && isNya(w);
     if (nya && e.counted > 0) arrivals.push({ key, wineId, loc, counted: e.counted });
     // Still on order and not found: nothing to explain.
-    if (nya && e.counted === 0) continue;
+    if (nya && !foundAny(wineId)) continue;
     const change = e.counted - e.expected;
     if (change === 0) continue;
     const o = st.counts[keyOf(other(loc), wineId)];
-    diffs.push({ key, wineId, loc, expected: e.expected, counted: e.counted, change, moved: 0, rest: change, otherCounted: !!o });
+    diffs.push({ key, wineId, loc, expected: e.expected, counted: e.counted, change, moved: 0, rest: change, arrived: 0, waiting: 0, otherCounted: !!o });
   }
   // Match moves: opposite signs at the two locations of the same wine.
   for (const d of diffs) {
@@ -153,6 +158,22 @@ export function differences(st: Stocktake, wines: Wine[]): { diffs: Diff[]; arri
     d.moved = h.moved = m;
     d.rest = d.change - Math.sign(d.change) * m;
     h.rest = h.change - Math.sign(h.change) * m;
+  }
+  // What an order explains: extra bottles came with it; ones missing from it haven't come yet.
+  const coming = new Map<string, number>();
+  for (const d of diffs) {
+    const w = byId.get(d.wineId);
+    if (!w || d.rest === 0) continue;
+    if (isNya(w)) {
+      if (d.rest > 0) continue;
+      d.waiting = -d.rest;
+      d.rest = 0;
+    } else if (d.rest > 0) {
+      const left = coming.get(d.wineId) ?? w.coming;
+      d.arrived = Math.min(d.rest, left);
+      d.rest -= d.arrived;
+      coming.set(d.wineId, left - d.arrived);
+    }
   }
   return { diffs, arrivals };
 }
@@ -209,6 +230,8 @@ export interface PlanWine {
   /** Counts to write. */
   set: Partial<Record<Location, number>>;
   clearNya: boolean;
+  /** Bottles on the way, before and after (when they change). */
+  way?: { before: number; after: number };
   logs: PlanLog[];
   /** Bottles to add to the Opened table. */
   drunk: { loc: Location; n: number }[];
@@ -284,6 +307,11 @@ export function buildPlan(st: Stocktake, fresh: Wine[], date: string, placements
     if (!byId.has(d.wineId)) continue;
     const p = planFor(d.wineId);
     if (d.moved) addReason(d.wineId, d.loc, `${d.change < 0 ? `Moved to ${other(d.loc)}` : `Moved from ${other(d.loc)}`} (${d.moved})`);
+    if (d.arrived || d.waiting) {
+      const was = byId.get(d.wineId)!.coming;
+      p.way = { before: was, after: (p.way?.after ?? was) - d.arrived + d.waiting };
+      addReason(d.wineId, d.loc, d.arrived ? `Arrived (${d.arrived})` : `${d.waiting} still on the way`);
+    }
     if (d.rest !== 0) {
       const c = st.choices[d.key];
       const r = c?.reason ?? "unknown";
@@ -340,6 +368,16 @@ export function buildPlan(st: Stocktake, fresh: Wine[], date: string, placements
   return { date, wines: [...plans.values()].sort((a, b) => a.label.localeCompare(b.label)), drift };
 }
 
+/** Wines of the plan whose bottles on the way came: how many, and how many are still to come (for their Group Buy lines). */
+export function planCame(p: Plan): { wineId: string; n: number; left: number }[] {
+  return p.wines.flatMap((w) => {
+    const left = w.way?.after ?? 0;
+    if (w.clearNya) return [{ wineId: w.wineId, n: LOCS.reduce((s, l) => s + (w.set[l] ?? w.before[l] ?? 0), 0), left }];
+    const n = w.way ? w.way.before - w.way.after : 0;
+    return n > 0 ? [{ wineId: w.wineId, n, left }] : [];
+  });
+}
+
 export interface PlanTotals {
   wines: number;
   /** Wines whose box/rack list changes. */
@@ -361,7 +399,7 @@ export function planTotals(p: Plan): PlanTotals {
     }
     drunk += w.drunk.reduce((s, x) => s + x.n, 0);
     sold += w.sold.reduce((s, x) => s + x.n, 0);
-    if (w.clearNya) arrived++;
+    if (w.clearNya || (w.way && w.way.after < w.way.before)) arrived++;
     // Only wines whose box list is the sole change (count changes are listed already).
     if (w.spotText && !w.logs.length) placed++;
   }

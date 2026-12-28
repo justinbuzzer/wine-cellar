@@ -16,6 +16,8 @@ export const LOCATION_COLUMN: Record<Location, string> = {
   "K Cellars": COL_KC,
   Home: COL_HOME,
 };
+/** Bottles bought on top of the ones you have, not here yet. Added the first time it's needed. */
+export const COL_COMING = "On the Way";
 /** Which boxes / racks hold a place's bottles (see spots.ts). */
 export const SPOT_COLUMN: Record<Location, string> = { "K Cellars": "K Cellars Box", Home: "Home Rack" };
 

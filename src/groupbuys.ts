@@ -73,17 +73,38 @@ export function changeGroupBuy(
   });
 }
 
+/** Bottles of a wine that came, and how many of it are still on the way. */
+export interface Came {
+  wineId: string;
+  n: number;
+  left: number;
+}
+
 /**
  * Wines marked arrived in the cellar: tick the Group Buy lines with your share of
  * them as arrived too (the whole line, since an order's bottles come together).
+ * With some still on the way, only lines the bottles cover are ticked, oldest first.
  * Returns every group buy row, or null when no line needed it.
  */
-export function arriveGroupBuyWines(itemId: string, wineIds: string[]): Promise<GbRow[] | null> {
+export function arriveGroupBuyWines(itemId: string, came: Came[]): Promise<GbRow[] | null> {
   return withSession(itemId, async (wb) => {
     const all = await allRows(wb);
-    const want = new Set(wineIds);
     const lineOf = (r: GbRow) => `${r.groupId}#${r.line}`;
-    const lines = new Set(all.filter((r) => isMe(r.person) && r.bottles > 0 && !r.arrived && r.wineId && want.has(r.wineId)).map(lineOf));
+    const lines = new Set<string>();
+    for (const c of came) {
+      const mine = new Map<string, { n: number; date: string }>();
+      for (const r of all) {
+        if (r.wineId !== c.wineId || !isMe(r.person) || r.bottles <= 0 || r.arrived) continue;
+        const k = lineOf(r);
+        mine.set(k, { n: (mine.get(k)?.n ?? 0) + r.bottles, date: r.date ?? "" });
+      }
+      let have = c.left === 0 ? Infinity : c.n;
+      for (const [k, l] of [...mine].sort((a, b) => a[1].date.localeCompare(b[1].date))) {
+        if (l.n > have) continue;
+        have -= l.n;
+        lines.add(k);
+      }
+    }
     if (!lines.size) return null;
     const snap = await readGroupBuys(wb);
     if (!snap) return null;

@@ -17,10 +17,10 @@ import { config } from "./config";
 import { headersOf, toTable, toWine, type Cell, type Wine } from "./data";
 import { GraphError, withSession, Workbook, type TableSnapshot } from "./graph";
 import { OPENED_SPEC } from "./history";
-import { countCells, SPOT_COLUMN, withSpotColumns } from "./inventory";
+import { countCells, SPOT_COLUMN, withComingColumn, withSpotColumns } from "./inventory";
 import { clearBox, recordBox, type BoxCheck } from "./boxcount";
 import { changeSpots, type Layout } from "./spots";
-import { LOCATION_COLUMN, placeName, type Location } from "./locations";
+import { COL_COMING, LOCATION_COLUMN, placeName, type Location } from "./locations";
 import { appendLogs, readLog, removeLog, type LogSpec } from "./logtable";
 import { excelSerial } from "./notesmodel";
 import { SOLD_SPEC } from "./sales";
@@ -389,6 +389,11 @@ export function applyPlan(file: string, st: Stocktake, plan: Plan, onStep: (text
       inv.values = withCols.values;
       inv.address = withCols.address;
     }
+    if (plan.wines.some((p) => p.way)) {
+      const withWay = await withComingColumn(wb, inv);
+      inv.values = withWay.values;
+      inv.address = withWay.address;
+    }
     const skipped: string[] = [];
     let changed = 0;
     let i = 0;
@@ -422,6 +427,11 @@ export function applyPlan(file: string, st: Stocktake, plan: Plan, onStep: (text
         changes[col] = total === pl.counted ? pl.text : changeSpots(pl.text, pl.counted, total);
       }
       if (p.clearNya && at.headers.includes("Status") && isNya({ status: str(at.row[at.col("Status")]) })) changes["Status"] = "";
+      if (p.way) {
+        const now = n(at.row[at.col(COL_COMING)]);
+        if (now === p.way.before && now !== p.way.after) changes[COL_COMING] = p.way.after || "";
+        else if (now !== p.way.after) skipped.push(`${p.label}, on the way: now ${now}, expected ${p.way.before}; left as it is`);
+      }
       if (Object.keys(changes).length) {
         await setCells(wb, at, changes);
         changed++;
@@ -543,7 +553,11 @@ export function undoStocktake(file: string, id: string): Promise<UndoResult> {
           else skipped.push(`${label} at ${placeName(loc)}: changed since (now ${now}); left as it is`);
         }
       }
-      if (str(r["Reason"]).includes("Arrived") && at.headers.includes("Status") && str(at.row[at.col("Status")]) === "") changes["Status"] = "NYA";
+      const why = str(r["Reason"]);
+      // "Arrived": the whole wine was on order. "Arrived (2)": two of the ones on the way came.
+      if (/Arrived(?! \()/.test(why) && at.headers.includes("Status") && str(at.row[at.col("Status")]) === "") changes["Status"] = "NYA";
+      const way = Number(/Arrived \((\d+)\)/.exec(why)?.[1] ?? 0) - Number(/(\d+) still on the way/.exec(why)?.[1] ?? 0);
+      if (way !== 0 && at.headers.includes(COL_COMING)) changes[COL_COMING] = Math.max(0, n(at.row[at.col(COL_COMING)]) + way) || "";
       if (Object.keys(changes).length) {
         await setCells(wb, at, changes);
         reverted++;
