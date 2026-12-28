@@ -84,6 +84,9 @@ a { color: var(--accent); }
 .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
 .card.center { text-align: center; padding: 40px 16px; }
 .card.error { background: var(--error-bg); }
+.crash details { margin-top: 12px; }
+.crash summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
+.crash pre { margin: 8px 0 0; max-height: 40vh; overflow: auto; font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 button {
   font: inherit; cursor: pointer; border-radius: 8px; padding: 8px 14px;
@@ -1284,6 +1287,7 @@ body.reading .winelist { border-color: transparent; }
 .set-friends li:first-child { border-top: none; }
 .set-friends .split-new { flex: 1; }
 .set-account .set-file { text-align: right; overflow-wrap: anywhere; }
+.set-account .set-backup { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 12px; }
 .set-account-end { justify-content: space-between; align-items: center; margin-top: 0.5rem; }
 .set-tools { display: flex; flex-direction: column; gap: 0.6rem; }
 .set-tools a { text-decoration: none; }

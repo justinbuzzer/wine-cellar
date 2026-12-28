@@ -47,7 +47,7 @@ export default function Welcome({ results, onOpen }: { results: DriveItem[] | nu
             <li key={f.id}>
               <button onClick={() => onOpen(f, false)}>
                 <strong>{f.name}</strong>
-                <span className="muted">{f.parentReference?.path?.replace("/drive/root:", "") || "/"}</span>
+                <span className="muted">{decodeURIComponent(f.parentReference?.path?.replace("/drive/root:", "") || "/")}</span>
               </button>
             </li>
           ))}

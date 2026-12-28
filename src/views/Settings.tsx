@@ -10,6 +10,7 @@ import { isMe, personKey } from "../groupbuymodel";
 import { activeLocations, isActive, placeName, type Location } from "../locations";
 import { CURRENCIES, FEATURE_LABELS, STOCKTAKE_EVERY, type AppPrefs, type Features } from "../prefs";
 import { bottles, Fold, FoldsStartOpen, InstallRow, useFold } from "../ui";
+import { BackupRow } from "./Backups";
 import ReaderOff from "./ReaderOff";
 import { BUILD } from "../update";
 import {
@@ -604,6 +605,7 @@ function AccountCard() {
         <span>Last read from OneDrive</span>
         <span className="muted small">{syncing ? "Reading now…" : syncedAt ? when(syncedAt) : "Showing this device's saved copy"}</span>
       </div>
+      <BackupRow />
       <div className="set-row">
         <span>App version</span>
         <span className="muted small">{BUILD}</span>

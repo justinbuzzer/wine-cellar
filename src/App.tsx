@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, type ComponentType, type ReactNode }
 import type { AccountInfo } from "@azure/msal-browser";
 import { isAllowed, signIn, signOut } from "./auth";
 import { config } from "./config";
+import { CrashGuard } from "./crash";
 import { href, useRoute } from "./router";
 import { useWorkbook, WorkbookGate } from "./store";
 import { BackToTop, ToastProvider, useToast } from "./ui";
@@ -13,6 +14,7 @@ import SaleLists from "./views/SaleLists";
 import Tastings, { ReserveGuard, TastingsMove } from "./views/Tastings";
 import { WelcomeCards } from "./views/Welcome";
 import WineList from "./views/WineList";
+import { WeeklyBackup } from "./views/Backups";
 import SellForm from "./views/SellForm";
 import NoteView from "./views/NoteView";
 import Notes from "./views/Notes";
@@ -84,18 +86,26 @@ export default function App({ account }: { account: AccountInfo | null }) {
         <WorkbookGate>
           <LogoProvider>
             <TestBanner />
-            <Suspense fallback={null}>
-              <Routes />
-            </Suspense>
+            <ScreenGuard>
+              <Suspense fallback={null}>
+                <Routes />
+              </Suspense>
+            </ScreenGuard>
             <ReserveGuard />
             <TastingsMove />
             <UpdateNotice />
+            <WeeklyBackup />
             <WelcomeCards />
           </LogoProvider>
         </WorkbookGate>
       </Shell>
     </ToastProvider>
   );
+}
+
+/** A screen that stops with an error says so in its place; the tabs keep working. */
+function ScreenGuard({ children }: { children: ReactNode }) {
+  return <CrashGuard page={useRoute().join("/")}>{children}</CrashGuard>;
 }
 
 /** When a new version of the app has arrived while it's open: a Reload to open it. */

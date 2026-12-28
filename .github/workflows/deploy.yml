@@ -24,6 +24,8 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
+      # A failing test stops here, so the live site stays as it was.
+      - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:

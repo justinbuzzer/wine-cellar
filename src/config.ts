@@ -31,6 +31,9 @@ export const config = {
   /** Producer logos, one picture per producer, named after the producer (e.g. "Torbreck.png"). */
   logoFolder: isDev ? "/Documents/Wine Cellar Logos TEST" : "/Documents/Wine Cellar Logos",
 
+  /** Dated copies of the workbook (see backups.ts). */
+  backupFolder: isDev ? "/Documents/Wine Cellar Backups TEST" : "/Documents/Wine Cellar Backups",
+
   /** Remembered file ID is stored separately for dev and the live site. */
   storageKey: `wine-cellar.workbookItemId.${import.meta.env.MODE}`,
 

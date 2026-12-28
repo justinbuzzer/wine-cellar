@@ -16,7 +16,8 @@ import {
   type Tasting,
   type Wine,
 } from "./data";
-import { findWorkbook, getStoredItemId, GraphError, searchWorkbooks, storeItemId, timed, Workbook, type DriveItem } from "./graph";
+import { listWorkbooks } from "./backups";
+import { findWorkbook, getStoredItemId, GraphError, storeItemId, timed, Workbook, type DriveItem } from "./graph";
 import { COL_HOME, COL_KC, setColumns, setPlaces, usesNeutralColumns } from "./locations";
 import { findQtyIssues, type QtyIssue } from "./bottlecheck";
 import { readHistory } from "./history";
@@ -283,10 +284,17 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const key = snapshotKey();
 
+  // Goes up when a workbook is chosen, so a read already running for the last one is dropped
+  // when it finishes, rather than bringing that workbook back.
+  const choice = useRef(0);
+
   const open = useCallback(async (file: DriveItem) => {
+    const mine = ++choice.current;
     setPhase({ kind: "loading", file });
     try {
-      setPhase({ kind: "loaded", data: await loadWorkbook(file) });
+      const read = await loadWorkbook(file);
+      if (choice.current !== mine) return;
+      setPhase({ kind: "loaded", data: read });
       setSync({ state: "fresh" });
       setSyncedAt(Date.now());
     } catch (e) {
@@ -294,12 +302,12 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const search = useCallback(async () => {
+  const search = useCallback(async (from?: DriveItem) => {
+    choice.current++;
+    setSync({ state: "fresh" });
     setPhase({ kind: "notFound", results: null });
     try {
-      // Yours ("Wine Knowledge Bank…") and ones made by "Start a new cellar" ("Wine Cellar…").
-      const found = (await Promise.all([config.workbookSearchText, "Wine Cellar"].map((t) => searchWorkbooks(t)))).flat();
-      setPhase({ kind: "notFound", results: found.filter((f, i) => found.findIndex((x) => x.id === f.id) === i) });
+      setPhase({ kind: "notFound", results: await listWorkbooks(from) });
     } catch (e) {
       setPhase({ kind: "error", message: describeError(e) });
     }
@@ -318,6 +326,7 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
 
   /** Re-reads the workbook while the offline copy stays on screen (dimmed), then says if wines changed. */
   const refresh = useCallback(async () => {
+    const mine = choice.current;
     const savedAt = cachedAt.current ?? Date.now();
     setSync({ state: "updating", savedAt });
     try {
@@ -325,9 +334,11 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       const known = shown?.file && shown.file.id === getStoredItemId() ? shown.file : null;
       // The file is looked up (in case it was moved or renamed) while it's read, not first.
       const [file, early] = await Promise.all([findWorkbook(), known ? loadWorkbook(known).catch(() => null) : Promise.resolve(null)]);
+      if (choice.current !== mine) return;
       if (!file) return void search();
       const before = shown?.wines;
       const read = early && file.id === known?.id ? { ...early, file } : await loadWorkbook(file);
+      if (choice.current !== mine) return;
       const fresh = {
         ...read,
         wines: keepUnchanged(before, read.wines, (w) => w.wineId),
@@ -337,6 +348,7 @@ export function WorkbookGate({ children }: { children: ReactNode }) {
       setSync({ state: "fresh", changed: changedWines(before, fresh.wines), at: Date.now() });
       setSyncedAt(Date.now());
     } catch (e) {
+      if (choice.current !== mine) return;
       // "Offline" only when the device itself says so; otherwise show what failed.
       setSync(
         e instanceof OfflineError || (navigator.onLine === false && isOfflineError(e))
@@ -477,7 +489,7 @@ function StoreValue({
   data: WorkbookData;
   setPhase: React.Dispatch<React.SetStateAction<Phase>>;
   refresh: () => Promise<void>;
-  search: () => Promise<void>;
+  search: (from?: DriveItem) => Promise<void>;
   syncedAt: number | null;
   syncing: boolean;
   children: ReactNode;
@@ -486,7 +498,7 @@ function StoreValue({
     data,
     reload: async () => {
       const fresh = await loadWorkbook(data.file);
-      setPhase({ kind: "loaded", data: fresh });
+      setPhase((p) => (p.kind === "loaded" && p.data.file.id === data.file.id ? { kind: "loaded", data: fresh } : p));
     },
     putWine: (w) =>
       setPhase((p) => {
@@ -548,7 +560,7 @@ function StoreValue({
       ),
     changeFile: () => {
       storeItemId(null);
-      void search();
+      void search(data.file);
     },
   }), [data, setPhase, refresh, search]);
   const sync = useMemo(() => ({ syncedAt, syncing }), [syncedAt, syncing]);

@@ -126,15 +126,35 @@ export async function findWorkbook(): Promise<DriveItem | null> {
   }
   // Yours, then one made by "Start a new cellar".
   for (const path of [config.defaultWorkbookPath, config.newCellarPath]) {
-    try {
-      const item = await request<DriveItem>("GET", `/me/drive/root:${encodePath(path)}?${ITEM_FIELDS}`);
+    const item = await itemAt(path);
+    if (item) {
       storeItemId(item.id);
       return item;
-    } catch (e) {
-      if (!(e instanceof GraphError && e.status === 404)) throw e;
     }
   }
   return null;
+}
+
+/** The file or folder at a path, or null if there's none. */
+export async function itemAt(path: string): Promise<DriveItem | null> {
+  try {
+    return await request<DriveItem>("GET", `/me/drive/root:${encodePath(path)}?${ITEM_FIELDS}`);
+  } catch (e) {
+    if (e instanceof GraphError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+export const getItem = (id: string): Promise<DriveItem> => request<DriveItem>("GET", `/me/drive/items/${id}?${ITEM_FIELDS}`);
+
+/** A file and its content, as they are in OneDrive now. */
+export async function downloadFile(id: string): Promise<{ item: DriveItem; content: Blob }> {
+  const item = await request<DriveItem & { "@microsoft.graph.downloadUrl"?: string }>("GET", `/me/drive/items/${id}`);
+  const link = item["@microsoft.graph.downloadUrl"];
+  if (!link) throw new Error("OneDrive gave no download link for the file.");
+  const res = await fetch(link); // a short-lived link that needs no sign-in
+  if (!res.ok) throw new GraphError(res.status, String(res.status), "OneDrive couldn't send the file.");
+  return { item, content: await res.blob() };
 }
 
 export async function searchWorkbooks(text: string): Promise<DriveItem[]> {
@@ -143,12 +163,13 @@ export async function searchWorkbooks(text: string): Promise<DriveItem[]> {
   return res.value.filter((i) => i.name.toLowerCase().endsWith(".xlsx"));
 }
 
-// ---- Files in a OneDrive folder (producer logos) ----------------------------
+// ---- Files in a OneDrive folder (producer logos, backups) -------------------
 
 export interface FolderFile {
   id: string;
   name: string;
   eTag: string;
+  created?: string;
   /** Short-lived link to the file's content (no sign-in needed). */
   downloadUrl?: string;
 }
@@ -157,6 +178,7 @@ interface RawFile {
   id: string;
   name: string;
   eTag: string;
+  createdDateTime?: string;
   file?: unknown;
   "@microsoft.graph.downloadUrl"?: string;
 }
@@ -165,20 +187,25 @@ const toFolderFile = (f: RawFile): FolderFile => ({
   id: f.id,
   name: f.name,
   eTag: f.eTag,
+  created: f.createdDateTime,
   downloadUrl: f["@microsoft.graph.downloadUrl"],
 });
 
 /** Files directly inside a folder. A folder that doesn't exist yet is empty. */
-export async function listFolder(path: string): Promise<FolderFile[]> {
-  const out: FolderFile[] = [];
+export const listFolder = async (path: string): Promise<FolderFile[]> => (await filesIn(path)).map(toFolderFile);
+
+export const workbooksIn = async (path: string): Promise<DriveItem[]> => (await filesIn(path)).filter((f) => /\.xlsx$/i.test(f.name));
+
+async function filesIn(path: string): Promise<(RawFile & DriveItem)[]> {
+  const out: (RawFile & DriveItem)[] = [];
   let next: string | undefined = `/me/drive/root:${encodePath(path)}:/children?$top=200`;
   try {
     while (next) {
-      const page: { value: RawFile[]; "@odata.nextLink"?: string } = await request<{
-        value: RawFile[];
+      const page: { value: (RawFile & DriveItem)[]; "@odata.nextLink"?: string } = await request<{
+        value: (RawFile & DriveItem)[];
         "@odata.nextLink"?: string;
       }>("GET", next);
-      out.push(...page.value.filter((f) => f.file).map(toFolderFile));
+      out.push(...page.value.filter((f) => f.file));
       next = page["@odata.nextLink"];
     }
   } catch (e) {

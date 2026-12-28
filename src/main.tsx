@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { initAuth } from "./auth";
+import { CrashGuard } from "./crash";
 import { watchForUpdates } from "./update";
 import "./styles.css";
 
@@ -22,7 +23,9 @@ initAuth()
   .then((account) => {
     root.render(
       <StrictMode>
-        <App account={account} />
+        <CrashGuard>
+          <App account={account} />
+        </CrashGuard>
       </StrictMode>,
     );
   })
