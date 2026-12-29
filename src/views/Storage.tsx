@@ -16,7 +16,7 @@ import { useStocktake } from "../stocktake";
 import { LOC_SLUG } from "../stocktakemodel";
 import { bottles, FillBar, Modal, TypeDot, useLongPress, useToast } from "../ui";
 import { CountBox } from "./BoxFix";
-import { MoveSheet, useRemoveLoose } from "./SpotPicker";
+import { MoveSheet, SpaceNote, useFits, useRemoveLoose } from "./SpotPicker";
 
 const SLUG: Record<Location, string> = { "K Cellars": "kc", Home: "home" };
 const fromSlug = (s: string | undefined): Location | null => (s === "kc" ? "K Cellars" : s === "home" ? "Home" : null);
@@ -344,7 +344,7 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
           wines={moving}
           from={{ loc, spot }}
           // From a box you usually move to another box here; Home / K Cellars is one tap away.
-          to={{ loc, spot: null }}
+          to={{ loc }}
           title={spot === null ? "Place bottles" : undefined}
           onClose={() => {
             setMoving(null);
@@ -458,6 +458,7 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
+  const fits = useFits();
   const byId = useMemo(() => new Map(data.wines.map((w) => [w.wineId, w])), [data.wines]);
 
   /** Where this wine's bottles could come from (anywhere but this box). */
@@ -485,6 +486,7 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
     })
     .filter((r): r is NonNullable<typeof r> => r !== null);
   const total = rows.reduce((s, r) => s + r.n, 0);
+  const going = rows.map((r) => ({ w: r.w, n: r.n }));
   const update = (wineId: string, p: Partial<{ key: string; n: number }>) => setList((l) => l.map((x) => (x.wineId === wineId ? { ...x, ...p } : x)));
 
   function add(w: Wine) {
@@ -512,15 +514,17 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
     try {
       const updated = await moveBottles(data.file.id, moves);
       updated.forEach(putWine);
+      const learned = await fits.learn([{ loc, spot, going }]);
       onClose();
       toast({
-        text: `Put ${bottles(total)} (${rows.length} wine${rows.length === 1 ? "" : "s"}) in ${spot}.`,
+        text: `Put ${bottles(total)} (${rows.length} wine${rows.length === 1 ? "" : "s"}) in ${spot}.${learned.note}`,
         action: {
           label: "Undo",
           run: async () => {
             try {
               const back = await moveBottles(data.file.id, moves.map((m) => ({ ...m, from: m.to, to: m.from })));
               back.forEach(putWine);
+              await learned.undo();
               toast({ text: "Undone." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -606,6 +610,7 @@ function AddToSpot({ loc, spot, onClose }: { loc: Location; spot: string; onClos
         </div>
       )}
 
+      <SpaceNote loc={loc} spot={spot} going={going} fits={fits} />
       {error && <p className="form-errors">{error}</p>}
       <div className="actions add-actions">
         <button className="primary" disabled={busy || !rows.length} onClick={() => void putAll()}>

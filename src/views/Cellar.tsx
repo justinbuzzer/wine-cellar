@@ -13,7 +13,7 @@ import { MoveSheet } from "./SpotPicker";
 import { ForSaleSheet } from "./SaleLists";
 import { vintageBucket, vintageBuckets } from "../overview";
 import { spendOn } from "../spend";
-import { comingOf, isSetUp, ownedOf, placementOf } from "../spots";
+import { comingOf, isSetUp, onOrder, ownedOf, placementOf, sourcesOf, type Layout, type Source } from "../spots";
 import { useHeld } from "./Tastings";
 import { freeOf, reservedOf } from "../reservemodel";
 
@@ -162,7 +162,7 @@ function inPriceBand(price: number | null, band: string): boolean {
 // Kept outside the component so filters survive visiting a wine and coming back.
 let saved: Filters = DEFAULTS;
 /** A wine card's contents. Memoised: typing, filtering and picking redraw only cards that changed. */
-const CardBody = memo(function CardBody({ w, unplaced, reserved }: { w: Wine; unplaced: number | null; reserved: number; cardKey: string }) {
+const CardBody = memo(function CardBody({ w, layout, unplaced, reserved }: { w: Wine; layout: Layout; unplaced: number | null; reserved: number; cardKey: string }) {
   return (
     <>
       <ProducerLogo producer={w.producer} type={w.type} />
@@ -174,7 +174,7 @@ const CardBody = memo(function CardBody({ w, unplaced, reserved }: { w: Wine; un
         <div className="wc-name">{shortName(w)}</div>
         <div className="wc-meta">{metaLine([typeName(w.type), w.location, w.region])}</div>
         <div className="wc-bottom">
-          <span className={ownedOf(w) > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w)}</span>
+          <span className={ownedOf(w) > 0 ? "wc-qty" : "wc-qty muted"}>{locationLine(w, layout)}</span>
           <span className="wc-price">{formatPrice(w.price, config.currency)}</span>
         </div>
         {w.status === "NYA" && <span className="badge">Not yet arrived</span>}
@@ -256,12 +256,26 @@ const SORTS: Record<SortKey, (a: Wine, b: Wine) => number> = {
   qty: (a, b) => b.qty - a.qty || text(a.producer).localeCompare(text(b.producer)),
 };
 
-export function locationLine(w: Wine): string {
+/**
+ * How many, and where: "1 bottle · Home · Rack 2". In more than one box, just the boxes:
+ * "3 bottles · B9 ×2 · Rack 7 ×1".
+ */
+export function locationLine(w: Wine, l: Layout): string {
   if (w.kc === null || w.home === null) return bottles(w.qty);
   if (w.qty === 0) return w.coming > 0 ? `${bottles(w.coming)} on the way` : "Finished";
   const at = ([["K Cellars", w.kc], ["Home", w.home]] as const).filter(([, n]) => n > 0);
   if (at.length === 0) return bottles(w.qty);
-  // All in one place: "3 bottles · K Cellars"; split: "3 bottles · K Cellars 1 · Home 2".
+  const from = onOrder(w) ? [] : sourcesOf(w);
+  if (from.length === 1) {
+    const [{ loc, spot }] = from;
+    return `${bottles(w.qty)} · ${placeName(loc)}${spot ? ` · ${spot}` : isSetUp(l, loc) ? " · not placed" : ""}`;
+  }
+  if (from.some((s) => s.spot)) {
+    // Those in no box go by their place, unless the wine is in a box there too.
+    const name = (s: Source) => s.spot ?? (from.some((o) => o.spot && o.loc === s.loc) ? "not placed" : placeName(s.loc));
+    return `${bottles(w.qty)} · ${from.map((s) => `${name(s)} ×${s.n}`).join(" · ")}`;
+  }
+  // On the way, or in no boxes: "3 bottles · K Cellars", "3 bottles · K Cellars 1 · Home 2".
   if (at.length === 1) return `${bottles(w.qty)} · ${placeName(at[0][0])}`;
   return `${bottles(w.qty)} · ${at.map(([l, n]) => `${placeName(l)} ${n}`).join(" · ")}`;
 }
@@ -561,6 +575,7 @@ export default function Cellar() {
             const body = (
               <CardBody
                 w={w}
+                layout={data.layout}
                 unplaced={f.loc.startsWith("unplaced") ? unplacedIn(w) : null}
                 reserved={reservedOf(w, held.get(id))}
                 cardKey={cardKey}

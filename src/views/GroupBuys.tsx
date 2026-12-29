@@ -10,7 +10,7 @@ import { go, href } from "../router";
 import { comingOf, placementOf } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { bottles, Modal, useToast } from "../ui";
-import { NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
+import { needsBox, NEW_LOOSE, SpotSelect, useFits, useResolveSpot, WhichBox, type BoxPick } from "./SpotPicker";
 import { changePurchases, logPurchases, purchaseRow } from "../purchases";
 import { excelSerial, todayIso } from "../notesmodel";
 
@@ -395,17 +395,28 @@ function PersonDetail({ name, orders }: { name: string; orders: GbOrder[] }) {
 function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[]; onClose: () => void }) {
   const { data, putWine } = useWorkbook();
   const resolveSpot = useResolveSpot();
-  const { busy, run } = useGroupWrite();
+  const { busy: writing, run } = useGroupWrite();
+  const [moving, setMoving] = useState(false);
+  const busy = writing || moving;
+  const fits = useFits();
+  const [ask, setAsk] = useState(false);
   const mine = lines.filter((l) => l.mine > 0 && l.wineId);
   const [loc, setLoc] = useState<Location>(mine[0]?.to ?? activeLocations()[0]);
-  const [spot, setSpot] = useState<string | null>(null);
+  const [spot, setSpot] = useState<BoxPick>(undefined);
   const [error, setError] = useState<string | null>(null);
   const myBottles = mine.reduce((n, l) => n + l.mine, 0);
+  const going = mine.flatMap((l) => {
+    const w = data.wines.find((x) => x.wineId === l.wineId);
+    return w ? [{ w, n: l.mine }] : [];
+  });
 
-  async function save() {
+  /** `pick`: null when you said to leave them not placed. */
+  async function save(pick: BoxPick = spot) {
     setError(null);
+    if (needsBox(data.layout, loc, pick)) return setAsk(true);
+    setMoving(true);
     try {
-      const s = await resolveSpot(spot);
+      const s = await resolveSpot(pick);
       // Your share comes off the bottles on the way (of this order only: others of the wine stay on theirs).
       const now = new Map(data.wines.map((w) => [w.wineId, w]));
       const counted: GbLine[] = [];
@@ -426,13 +437,16 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
         return n > 0 && (loc !== from || s) ? [{ wineId: l.wineId!, from: { loc: from, spot: null }, to: { loc, spot: s }, n }] : [];
       });
       if (moves.length) for (const w of await moveBottles(data.file.id, moves)) putWine(w);
+      const learned = await fits.learn([{ loc, spot: pick, going }]);
       const ok = await run(
         { set: lines.flatMap((l) => l.rows).map((r) => ({ rowId: r.rowId, cells: { Arrived: "Yes", "Arrived Date": today() } })) },
-        lines.length === 1 ? `${lineName(lines[0])} arrived.` : `All ${lines.length} wines arrived.`,
+        (lines.length === 1 ? `${lineName(lines[0])} arrived.` : `All ${lines.length} wines arrived.`) + learned.note,
       );
       if (ok) onClose();
     } catch (e) {
       setError(describeError(e));
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -445,11 +459,12 @@ function ArriveShare({ order, lines, onClose }: { order: GbOrder; lines: GbLine[
       </p>
       <div className="seg">
         {activeLocations().map((l) => (
-          <button key={l} className={l === loc ? "on" : ""} onClick={() => { setLoc(l); setSpot(null); }}>{placeName(l)}</button>
+          <button key={l} className={l === loc ? "on" : ""} onClick={() => { setLoc(l); setSpot(undefined); setAsk(false); }}>{placeName(l)}</button>
         ))}
       </div>
-      <SpotSelect loc={loc} value={spot} onChange={setSpot} />
+      <SpotSelect loc={loc} value={spot} onChange={setSpot} ask={ask} going={going} fits={fits} />
       {error && <p className="form-errors">{error}</p>}
+      {ask && spot === undefined && <WhichBox loc={loc} busy={busy} onSkip={() => void save(null)} />}
       <div className="actions">
         <button className="primary" disabled={busy} onClick={() => void save()}>
           {busy ? "Saving…" : `✓ ${lines.length === 1 ? "Arrived" : "All arrived"}${spot && spot !== NEW_LOOSE ? ` · ${placeName(loc)} ${spot}` : ` at ${placeName(loc)}`}`}

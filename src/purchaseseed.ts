@@ -11,7 +11,7 @@ export interface PurchaseSeed {
   date?: string;
   /** They're here already: where they went. */
   where: Location;
-  spot: string | null;
+  spot: string | null | undefined;
 }
 
 let seed: PurchaseSeed | null = null;

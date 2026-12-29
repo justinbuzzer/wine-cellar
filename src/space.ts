@@ -92,6 +92,39 @@ export function spaceOf(l: Layout, used: Map<string, Used>, spot: string): Space
   return { ...u, size, free, full: free === 0, fill: size ? Math.min(1, u.room / size) : 0, own: !!l.sizes?.[spot] };
 }
 
+/** Bottles on their way into a box. */
+export interface Going {
+  w: WineText;
+  n: number;
+}
+
+export interface Short {
+  /** About how many of them fit, and how many there are. */
+  fits: number;
+  of: number;
+  /** The size the box would need to hold them all. */
+  holds: number;
+}
+
+/** Bottles that need more room than a box has left; null when they fit (or it has no size). */
+export function shortOf(l: Layout, used: Map<string, Used>, spot: string, going: Going[]): Short | null {
+  const { size, room } = spaceOf(l, used, spot);
+  const of = going.reduce((s, g) => s + g.n, 0);
+  if (size === null || of === 0) return null;
+  const need = going.reduce((s, g) => s + g.n * roomOf(g.w), 0);
+  const left = Math.max(0, size - room + 0.25);
+  if (need <= left) return null;
+  return { fits: Math.min(of - 1, Math.floor((left * of) / need)), of, holds: learnedSize({ bottles: 0, room: room + need }) };
+}
+
+/** Other boxes that would take them all, the emptiest first (loose boxes only when nothing else would). */
+export function roomyFor(l: Layout, used: Map<string, Used>, spots: string[], going: Going[], avoid: (string | null)[] = []): string[] {
+  const ok = spots.filter((s) => sizeOf(l, s) !== null && !avoid.includes(s) && !shortOf(l, used, s, going));
+  const free = (s: string) => spaceOf(l, used, s).free ?? 0;
+  const fixed = ok.filter((s) => !isLooseSpot(s));
+  return (fixed.length ? fixed : ok).sort((a, b) => free(b) - free(a));
+}
+
 /** "3 free", "full", "empty", or "" with no size. */
 export const freeLabel = (s: Space): string =>
   s.size === null ? "" : s.full ? "full" : s.bottles === 0 ? "empty" : `${s.free} free`;

@@ -11,7 +11,7 @@ import { GST_RATE, storedPrice, summarize } from "../purchase";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { Stepper, TypeDot, useToast } from "../ui";
-import { SpotSelect, useResolveSpot } from "./SpotPicker";
+import { needsBox, NOTHING_LEARNED, SpotSelect, useFits, useResolveSpot, WhichBox, type BoxPick } from "./SpotPicker";
 import { addGroupBuy } from "../groupbuys";
 import { isMe, knownPeople, ME, newGroupId, personKey } from "../groupbuymodel";
 import { excelSerial, todayIso } from "../notesmodel";
@@ -73,7 +73,7 @@ interface Shared {
   year?: string;
   /** "YYYY-MM-DD" bought; defaults to today. */
   date?: string;
-  /** Box or rack the bottles go into (only once they've arrived). */
+  /** Box or rack the bottles go into (only once they've arrived); null: not placed, undefined: not chosen yet. */
   spot?: string | null;
   /** Split with friends; your share goes to the cellar, everyone's is tracked under Group buys. */
   group?: boolean;
@@ -88,7 +88,7 @@ interface Shared {
 
 /** Bottles going Home are usually in your hands already; ones for the store follow your Settings. */
 export const placeChosen = <T extends Shared>(s: T, where: Location, p: Pick<AppPrefs, "defaultNya">): T => ({
-  ...s, where, spot: null, nya: s.nyaSet ? s.nya : where === "Home" ? false : p.defaultNya,
+  ...s, where, spot: undefined, nya: s.nyaSet ? s.nya : where === "Home" ? false : p.defaultNya,
 });
 const thisYear = () => String(new Date().getFullYear());
 /** A new purchase starts from your Settings: where bottles go and whether they've arrived. */
@@ -176,6 +176,8 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
   const { data, putWine, putGroupBuys, putPurchases } = useWorkbook();
   const toast = useToast();
   const resolveSpot = useResolveSpot();
+  const fits = useFits();
+  const [ask, setAsk] = useState(false);
   const [initial] = useState(() => loadDraft());
   const [shared, setShared] = useState<Shared>(initial?.shared ?? { ...defaultShared(data.prefs), group: startGroup });
   const fromWine = wineId && data.wines.some((w) => w.wineId === wineId) ? wineId : undefined;
@@ -290,7 +292,14 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
   );
   const allSaved = finished;
 
-  async function saveAll() {
+  /** Your bottles going into the box, of the lines still to save. */
+  const going = shared.nya ? [] : pending
+    .map((l) => ({ w: l.kind === "existing" ? wineById.get(l.wineId) : l.fields, n: shared.group ? splitOf(l)[ME] ?? 0 : l.bottles }))
+    .flatMap(({ w, n }) => (w && n > 0 ? [{ w, n }] : []));
+  const unboxed = going.length > 0 && needsBox(data.layout, shared.where, shared.spot);
+
+  /** `skip`: no box chosen, and that's meant. */
+  async function saveAll(skip = false) {
     setShowErrors(true);
     const problems = lines.map((l) => validate(l, !!shared.group)).filter(Boolean);
     const y = yearValue(shared);
@@ -302,12 +311,15 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
       toast({ text: `Fix ${problems.length} line${problems.length === 1 ? "" : "s"} first.`, error: true });
       return;
     }
+    if (unboxed && !skip) return setAsk(true);
+    setAsk(false);
     setBusy(true);
+    const into: { loc: Location; spot: BoxPick; going: typeof going } = { loc: shared.where, spot: shared.spot, going };
     let spot: string | null = null;
     try {
       // A "new loose box" is created once, then used for every line (and any retry).
-      spot = shared.nya ? null : await resolveSpot(shared.spot ?? null);
-      if (spot !== (shared.spot ?? null)) setShared({ ...shared, spot });
+      spot = shared.nya ? null : await resolveSpot(shared.spot);
+      if (!shared.nya && spot !== shared.spot) setShared({ ...shared, spot });
     } catch (e) {
       setBusy(false);
       toast({ text: describeError(e), error: true });
@@ -394,6 +406,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
     // Lines saved earlier whose log row didn't make it go with this batch.
     for (const l of lines) if (l.state === "saved" && l.log && !l.logged) logs.set(l.key, l.log);
     const logOk = await saveLogs(logs);
+    const learned = failed ? NOTHING_LEARNED : await fits.learn([into]);
     setBusy(false);
     if (failed) {
       toast({ text: `${saved} saved, ${failed} failed. Fix or retry the lines marked in red.`, error: true });
@@ -403,7 +416,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
       await saveGroupRecord(groupId, cellarIds);
     } else {
       saveDraft(null);
-      toast({ text: `Purchase saved: ${saved} line${saved === 1 ? "" : "s"}.` });
+      toast({ text: `Purchase saved: ${saved} line${saved === 1 ? "" : "s"}.${learned.note}` });
     }
   }
 
@@ -545,7 +558,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
             </div>
           </Label>
         )}
-        {!shared.nya && <SpotSelect loc={shared.where} value={shared.spot ?? null} onChange={(spot) => setShared({ ...shared, spot })} />}
+        {!shared.nya && <SpotSelect loc={shared.where} value={shared.spot} onChange={(spot) => setShared({ ...shared, spot })} ask={ask && unboxed} going={going} fits={fits} />}
         <Label text="Bought on">
           <input
             type="date"
@@ -618,6 +631,7 @@ export default function PurchaseForm({ startGroup = false, wineId, fromPhoto = f
       )}
 
       {(pending.length > 0 || allSaved || busy) && <div className="save-bar purchase-bar">
+        {ask && unboxed && !busy && <WhichBox loc={shared.where} onSkip={() => void saveAll(true)} />}
         <div className="purchase-summary">
           {summary.newWines > 0 && <span>{summary.newWines} new wine{summary.newWines === 1 ? "" : "s"}</span>}
           {summary.existingWines > 0 && <span>{summary.existingWines} you already have</span>}

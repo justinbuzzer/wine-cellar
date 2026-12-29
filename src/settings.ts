@@ -27,16 +27,34 @@ export async function saveLayoutChange(itemId: string, before: Layout, after: La
   for (const spot of Object.keys(before.names ?? {})) if (!after.names?.[spot]) await saveBoxName(itemId, spot, "");
 }
 
+/** The layout as it is in the workbook now. */
+async function layoutNow(itemId: string): Promise<Layout> {
+  const snap = await readSettings(WorkbookReader.reader(itemId));
+  const h = snap ? headersOf(snap.values[0]) : [];
+  return layoutFromRows(snap ? snap.values.slice(1).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i]]))) : []);
+}
+
 /**
  * Throws loose boxes away (empty ones). Starts from the layout as it is in the
  * workbook now, so a box added meanwhile isn't lost. Returns the new layout.
  */
 export async function removeLooseBoxes(itemId: string, spots: string[]): Promise<Layout> {
-  const snap = await readSettings(WorkbookReader.reader(itemId));
-  const h = snap ? headersOf(snap.values[0]) : [];
-  const before = layoutFromRows(snap ? snap.values.slice(1).map((r) => Object.fromEntries(h.map((k, i) => [k, r[i]]))) : []);
+  const before = await layoutNow(itemId);
   const after = spots.reduce(withLooseRemoved, before);
   await saveLayoutChange(itemId, before, after);
+  return after;
+}
+
+/** Sets how much boxes and racks hold (null: back to the usual size), on the layout as it is in the workbook now. */
+export async function setBoxSizes(itemId: string, change: Record<string, number | null>): Promise<Layout> {
+  const before = await layoutNow(itemId);
+  const sizes = { ...before.sizes };
+  for (const [spot, size] of Object.entries(change)) {
+    if (size) sizes[spot] = size;
+    else delete sizes[spot];
+  }
+  const after = { ...before, sizes };
+  await saveLayout(itemId, after);
   return after;
 }
 

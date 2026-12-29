@@ -1,4 +1,4 @@
-import { activeLocations, isActive, placeName } from "../locations";
+import { activeLocations, isActive, placeName, type Location } from "../locations";
 import { useMemo, useState, type ReactNode } from "react";
 import { appellationsOf } from "../appellations";
 import { shortName, type Cell, type Tasting, type Wine } from "../data";
@@ -9,7 +9,7 @@ import { addWine, adjustBottles, updateWine } from "../inventory";
 import { go, href } from "../router";
 import { describeError, useWorkbook } from "../store";
 import { bottles, useToast, EditBar, typeName } from "../ui";
-import { SpotSelect, useResolveSpot } from "./SpotPicker";
+import { needsBox, SpotSelect, useFits, useResolveSpot, WhichBox, type BoxPick } from "./SpotPicker";
 import { locationLine } from "./Cellar";
 import { logPurchases, purchaseRow } from "../purchases";
 import { todayIso } from "../notesmodel";
@@ -126,8 +126,17 @@ export default function WineForm({ id }: { id?: string }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   /** Box / rack for a new wine's bottles. */
-  const [spots, setSpots] = useState<{ kc: string | null; home: string | null }>({ kc: null, home: null });
+  const [spots, setSpots] = useState<{ kc?: BoxPick; home?: BoxPick }>({});
   const resolveSpot = useResolveSpot();
+  const fits = useFits();
+  /** Saving waits for a box: as a new wine, or added to one you have. */
+  const [asked, setAsked] = useState<"new" | Wine | null>(null);
+  const into = (["K Cellars", "Home"] as const)
+    .map((loc) => ({ loc, spot: loc === "Home" ? spots.home : spots.kc, n: Number(loc === "Home" ? f.home : f.kc) }))
+    .filter((x) => adding && f.status !== "NYA" && x.n > 0)
+    .map(({ loc, spot, n }) => ({ loc, spot, going: [{ w: f, n }] }));
+  const unboxed = into.find((x) => needsBox(data.layout, x.loc, x.spot))?.loc ?? null;
+  const going = (loc: Location) => into.find((x) => x.loc === loc)?.going;
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   /** Fields the label reader inferred or found hard to read. */
   const [unsure, setUnsure] = useState<string[]>([]);
@@ -176,19 +185,21 @@ export default function WineForm({ id }: { id?: string }) {
   );
 
   /** Adds the bottles typed here to the existing wine instead of creating a new row. */
-  async function addToExisting(w: Wine) {
+  async function addToExisting(w: Wine, skip = false) {
     const kc = /^\d+$/.test(f.kc.trim()) ? Number(f.kc) : 0;
     const home = /^\d+$/.test(f.home.trim()) ? Number(f.home) : 0;
     if (kc + home < 1) {
       go(`wine/${w.wineId}`);
       return;
     }
+    if (unboxed && !skip) return setAsked(w);
     setBusy(true);
     try {
       const s = f.status === "NYA" ? { kc: null, home: null } : { kc: await resolveSpot(spots.kc), home: await resolveSpot(spots.home) };
       const updated = await adjustBottles(data.file.id, w.wineId!, { "K Cellars": kc, Home: home }, { "K Cellars": { to: s.kc }, Home: { to: s.home } });
       putWine(updated);
-      toast({ text: `Added ${bottles(kc + home)} to ${w.wineId}.` });
+      const learned = await fits.learn(into);
+      toast({ text: `Added ${bottles(kc + home)} to ${w.wineId}.${learned.note}` });
       go(`wine/${w.wineId}`);
       void logBought(boughtRows(f, updated, kc, home));
     } catch (e) {
@@ -217,10 +228,11 @@ export default function WineForm({ id }: { id?: string }) {
     );
   }
 
-  async function save() {
+  async function save(skip = false) {
     const errs = validate(f, adding);
     setErrors(errs);
     if (errs.length) return;
+    if (unboxed && !skip) return setAsked("new");
     const before = fromWine(original);
     // Saved in the standard spelling (e.g. "Gevrey Chambertin" becomes "Gevrey-Chambertin").
     const g = { ...f, location: appell.canonical(f.location) };
@@ -243,7 +255,8 @@ export default function WineForm({ id }: { id?: string }) {
           )
         : await updateWine(data.file.id, id!, cells);
       putWine(w);
-      toast({ text: adding ? `Added ${w.name} (${w.wineId}).` : "Saved." });
+      const learned = await fits.learn(into);
+      toast({ text: adding ? `Added ${w.name} (${w.wineId}).${learned.note}` : "Saved." });
       go(`wine/${w.wineId}`);
       // In the background: the wine page opens straight away.
       if (adding) void logBought(boughtRows(f, w, Number(f.kc), Number(f.home)));
@@ -342,8 +355,8 @@ export default function WineForm({ id }: { id?: string }) {
         )}
         {adding && f.status !== "NYA" && (
           <div className="row-2">
-            {Number(f.kc) > 0 ? <SpotSelect loc="K Cellars" value={spots.kc} onChange={(kc) => setSpots({ ...spots, kc })} /> : <span />}
-            {Number(f.home) > 0 && <SpotSelect loc="Home" value={spots.home} onChange={(home) => setSpots({ ...spots, home })} />}
+            {Number(f.kc) > 0 ? <SpotSelect loc="K Cellars" value={spots.kc} onChange={(kc) => setSpots({ ...spots, kc })} ask={!!asked && unboxed === "K Cellars"} going={going("K Cellars")} fits={fits} /> : <span />}
+            {Number(f.home) > 0 && <SpotSelect loc="Home" value={spots.home} onChange={(home) => setSpots({ ...spots, home })} ask={!!asked && unboxed === "Home"} going={going("Home")} fits={fits} />}
           </div>
         )}
 
@@ -373,7 +386,7 @@ export default function WineForm({ id }: { id?: string }) {
                   <a href={href(`wine/${w.wineId}`)}>
                     {w.wineId} · {w.producer} {shortName(w)} {w.vintage}
                   </a>{" "}
-                  <span className="muted">· {locationLine(w)}</span>
+                  <span className="muted">· {locationLine(w, data.layout)}</span>
                   {adding && (
                     <>
                       {" "}
@@ -394,6 +407,7 @@ export default function WineForm({ id }: { id?: string }) {
           </ul>
         )}
 
+        {asked && unboxed && !busy && <WhichBox loc={unboxed} onSkip={() => void (asked === "new" ? save(true) : addToExisting(asked, true))} />}
         <div className="actions">
           <button className="primary" type="submit" disabled={busy}>
             {busy ? "Saving…" : adding ? (same.length ? "Add as a separate wine anyway" : "Add wine") : "Save changes"}

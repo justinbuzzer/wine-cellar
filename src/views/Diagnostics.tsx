@@ -195,7 +195,7 @@ function DuplicateCheck() {
             <div className="dupe-rows">
               {g.map((w) => (
                 <a key={w.wineId} href={href(`wine/${w.wineId}`)}>
-                  {w.wineId} <span className="muted">· {locationLine(w)}</span>
+                  {w.wineId} <span className="muted">· {locationLine(w, data.layout)}</span>
                 </a>
               ))}
             </div>

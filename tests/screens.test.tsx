@@ -9,6 +9,8 @@ import { backUp } from "../src/backups";
 import { config } from "../src/config";
 import { CrashGuard, crashReport } from "../src/crash";
 import { receiveBottles } from "../src/inventory";
+import { saveLayout } from "../src/settings";
+import { DEFAULT_LAYOUT } from "../src/spots";
 import { msal } from "../src/auth";
 import { cellarInOneDrive, madeUpCellar } from "./cellar";
 
@@ -50,6 +52,13 @@ const enter = (el: HTMLInputElement | HTMLSelectElement, value: string) =>
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
     el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
+/** Picks from the list of boxes ("" none yet, "Not placed", "A1"…). */
+const pickBox = (label: string) => {
+  const list = [...box.querySelectorAll<HTMLSelectElement>(".spot-select select")].pop()!;
+  return enter(list, [...list.options].find((o) => o.textContent!.split(" · ")[0] === label)!.value);
+};
+/** The made-up cellar with small boxes: A1 has space for one more. */
+const smallBoxes = () => saveLayout(file.id, { ...DEFAULT_LAYOUT, kcCols: 3, kcRows: 4, kcLoose: 2, homeRacks: 3, boxSize: 4, looseSize: 12 });
 async function start(route = "cellar") {
   window.location.hash = `#/${route}`;
   await act(async () => root.render(<CrashGuard><App account={msal.getActiveAccount()} /></CrashGuard>));
@@ -189,7 +198,10 @@ describe("whole jobs", () => {
     await tap(/^One fewer of/);
     expect(text()).toMatch(/1 of 2/);
     await tap(/1 wine arrived · 1 bottle$/);
-    await until(() => expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 1, "On the Way": 1 }));
+    expect(box.querySelector(".save-bar")!.textContent).toMatch(/Which box\?/);
+    expect(book.written).toEqual([]);
+    await tap("Leave not placed");
+    await until(() => expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 1, "K Cellars Box": "", "On the Way": 1 }));
     await until(() => expect(text()).toMatch(/1 still on the way/));
     expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["", ""]);
     await tap("Undo");
@@ -208,6 +220,8 @@ describe("whole jobs", () => {
     await tap("Fewer");
     await tap("Fewer");
     await tap(/4 of 6 arrived at/);
+    expect(text()).toMatch(/Which (box|rack)\?/);
+    await tap("Leave not placed");
     await until(() => expect(book.row("Inventory", "WineID", "W0002")["On the Way"]).toBe(2));
   });
 
@@ -219,8 +233,171 @@ describe("whole jobs", () => {
     await tap("Arrived?");
     await until(() => expect(text()).toMatch(/Where are your bottles\?/));
     await act(async () => [...box.querySelectorAll<HTMLElement>(".modal button.primary, [role=dialog] button.primary")].pop()!.click());
+    expect(text()).toMatch(/Which box\?/);
+    expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["", ""]);
+    await tap("Leave not placed");
     await until(() => expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["Yes", "Yes"]));
     expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 2, "On the Way": 3 });
+  });
+
+  it("a Group Buy marked arrived goes into the box you choose, and sets its size when they fit", async () => {
+    await smallBoxes();
+    await start("groupbuys");
+    await until(() => button(/^Summer whites/));
+    if (!/Arrived\?/.test(text())) await tap(/^Summer whites/); // cards you opened stay open
+    await until(() => button("Arrived?"));
+    await tap("Arrived?");
+    await until(() => expect(text()).toMatch(/Where are your bottles\?/));
+    await pickBox("A1");
+    expect(box.querySelector(".space-note")!.textContent).toMatch(/Only about 1 of the 2 will fit in A1/);
+    await tap("They fit");
+    await tap(/^✓ .*A1$/);
+    await until(() => expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["Yes", "Yes"]));
+    expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 2, "K Cellars Box": "A1" });
+    expect(book.rows("AppSettings").some((r) => /4\.4/.test(`${r.Value}`))).toBe(true);
+    await until(() => expect(text()).toMatch(/arrived\. A1 now counts as full at this many/));
+  });
+
+  it("says when bottles won't fit, offers boxes that have the space, and learns when they do", async () => {
+    await smallBoxes();
+    const before = book.everything();
+    await start("arrivals");
+    await act(async () => box.querySelector<HTMLElement>(".ar-tick input")!.click());
+    await pickBox("A2");
+    expect(box.querySelector(".space-note")).toBeNull();
+    await pickBox("A1");
+    expect(box.querySelector(".space-note")!.textContent).toMatch(/Only about 1 of the 2 will fit in A1\./);
+    await tap("They fit");
+    expect(box.querySelector(".space-note")!.textContent).toMatch(/A1 will be set to hold this many/);
+    await tap("They fit"); // and changing your mind
+    const offered = [...box.querySelectorAll<HTMLElement>(".space-note .chip-btn")].map((b) => b.textContent);
+    expect(offered).toEqual([expect.stringMatching(/^[A-C]\d · empty$/), expect.stringMatching(/^[A-C]\d · empty$/), "They fit"]);
+    await tap(offered[0]!);
+    expect(box.querySelector(".space-note")).toBeNull();
+    expect(box.querySelector<HTMLSelectElement>(".spot-select select")!.value).toBe(offered[0]!.split(" ")[0]);
+    await pickBox("A1");
+    await tap("They fit");
+    await tap(/1 wine arrived · 2 bottles$/);
+    await until(() => expect(text()).toMatch(/A1 now counts as full at this many/));
+    expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ "K Cellars Box": "A1", "Qty K Cellars": 2 });
+    expect(book.rows("AppSettings").some((r) => /A1/.test(`${r.Setting} ${r.Value}`) && /4\.4/.test(`${r.Value}`))).toBe(true);
+    await tap("Undo");
+    await until(() => expect(text()).toMatch(/Undone: back on their way/));
+    expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "NYA", "K Cellars Box": "" });
+    expect(book.rows("AppSettings").some((r) => /4\.4/.test(`${r.Value}`))).toBe(false);
+    expect(book.rows("Inventory")).toEqual(before.Inventory ?? book.rows("Inventory"));
+  });
+
+  it("never stops you: a full box still takes them, and keeps its size", async () => {
+    await smallBoxes();
+    await start("arrivals");
+    await act(async () => box.querySelector<HTMLElement>(".ar-tick input")!.click());
+    await pickBox("A1");
+    await tap(/1 wine arrived · 2 bottles$/);
+    await until(() => expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ "K Cellars Box": "A1" }));
+    expect(book.rows("AppSettings").some((r) => /4\.4/.test(`${r.Value}`))).toBe(false);
+  });
+
+  it("Move asks which box, and leaves bottles not placed only when you say so", async () => {
+    await start("wine/W0002");
+    await tap("Move");
+    await until(() => button("Move 2 bottles to K Cellars"));
+    await tap("Move 2 bottles to K Cellars");
+    expect(text()).toMatch(/Which box\?/);
+    expect(book.written).toEqual([]);
+    await tap("Leave not placed");
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")).toMatchObject({ "Qty K Cellars": 2, "K Cellars Box": "", "Qty Home": 0 }));
+    // Placing them: staying not placed isn't one of the answers.
+    await until(() => button("Place"));
+    await tap("Place");
+    await tap("Move 2 bottles to K Cellars");
+    expect(text()).toMatch(/Which box\?/);
+    expect(() => button("Leave not placed")).toThrow();
+    await tap(/^A3/);
+    await tap("Move 2 bottles to K Cellars · A3");
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["K Cellars Box"]).toBe("A3"));
+  });
+
+  it("adding bottles to a box says when there isn't the space", async () => {
+    await smallBoxes();
+    await start("storage/kc/A1");
+    await tap(/Add/);
+    await enter(box.querySelector<HTMLInputElement>(".modal .search")!, "essais");
+    await tap(/Les Essais/);
+    expect(box.querySelector(".space-note")).toBeNull();
+    await tap("More");
+    expect(box.querySelector(".space-note")!.textContent).toMatch(/Only about 1 of the 2 will fit in A1/);
+    await tap("They fit");
+    await tap("Put 2 bottles in A1");
+    await until(() => expect(text()).toMatch(/A1 now counts as full at this many/));
+    expect(book.row("Inventory", "WineID", "W0002")).toMatchObject({ "K Cellars Box": "A1", "Home Rack": "" });
+  });
+
+  it("a purchase that's already here asks which rack; one on its way doesn't", async () => {
+    await start("purchase/wine/W0002");
+    await until(() => button("Home"));
+    await tap("Home");
+    await tap("Save 1 line");
+    expect(box.querySelector(".save-bar")!.textContent).toMatch(/Which rack\?/);
+    expect(book.written).toEqual([]);
+    await pickBox("Rack 3");
+    expect(box.querySelector(".which-box")).toBeNull();
+    await tap("Save 1 line");
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["Home Rack"]).toBe("Rack 2 (2), Rack 3 (1)"));
+    await until(() => button("Add another purchase"));
+    await tap("Add another purchase");
+    await open("cellar");
+    await open("purchase/wine/W0002");
+    await tap("Save 1 line");
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["On the Way"]).toBe(1));
+  });
+
+  it("a new wine asks which box for each place it's in", async () => {
+    await start("add");
+    const field = (label: RegExp) => [...box.querySelectorAll("label.field")].find((l) => label.test(l.textContent!))!.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")!;
+    await enter(field(/^Producer/), "Cave Inventée");
+    await enter(field(/^Wine name/), "Cuvée Test");
+    await enter(field(/^Type/), "Red");
+    await enter(field(/^Bottles at K Cellars/), "2");
+    await enter(field(/^Bottles at Home/), "1");
+    await tap("Add wine");
+    expect(text()).toMatch(/Which box\?/);
+    await enter(box.querySelectorAll<HTMLSelectElement>(".spot-select select")[0], "C1");
+    expect(text()).toMatch(/Which rack\?/);
+    expect(book.written).toEqual([]);
+    await tap("Leave not placed");
+    await until(() => expect(book.row("Inventory", "Producer", "Cave Inventée")).toMatchObject({ "K Cellars Box": "C1", "Home Rack": "", "Qty K Cellars": 2, "Qty Home": 1 }));
+  });
+
+  it("bottles found in Adjust count ask which rack", async () => {
+    await start("wine/W0002");
+    await tap("Not here");
+    await tap("Something else…");
+    await until(() => button("Take off 1 bottle"));
+    const more = () => act(async () => [...box.querySelectorAll<HTMLElement>(".modal button")].find((b) => b.textContent === "+" || b.getAttribute("aria-label") === "More")!.click());
+    await more();
+    await more();
+    await tap("Add 1 bottle");
+    expect(text()).toMatch(/Which rack\?/);
+    await pickBox("Rack 1");
+    await tap("Add 1 bottle");
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["Home Rack"]).toBe("Rack 2 (2), Rack 1 (1)"));
+  });
+
+  it("a wine's card says which box or rack it's in", async () => {
+    await start("cellar");
+    await until(() => expect(text()).toMatch(/2 bottles · Home · Rack 2/));
+    expect(text()).toMatch(/4 bottles · A1 ×2 · B2 ×1 · Rack 1 ×1/);
+    expect(text()).toMatch(/6 bottles · K Cellars · L1/);
+    // Some of them in no box: said so at the same place, by the place's name at the other.
+    await receiveBottles(file.id, "W0003", "K Cellars", 1, {});
+    await receiveBottles(file.id, "W0003", "Home", 2, {});
+    await receiveBottles(file.id, "W0002", "Home", 1, {});
+    await act(async () => root.unmount());
+    root = createRoot(box);
+    await start("cellar");
+    await until(() => expect(text()).toMatch(/9 bottles · L1 ×6 · not placed ×1 · Home ×2/));
+    expect(text()).toMatch(/3 bottles · Rack 2 ×2 · not placed ×1/);
   });
 
   it("counts one box in two taps when everything's there, and writes nothing", async () => {

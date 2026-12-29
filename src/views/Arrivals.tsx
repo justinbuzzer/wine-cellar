@@ -21,7 +21,7 @@ import { comingOf, onOrder, spotName } from "../spots";
 import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, Modal, TypeDot, useToast } from "../ui";
 import PurchasePhotos from "./PurchasePhotos";
-import { NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
+import { chooseText, needsBox, NEW_LOOSE, SpotSelect, useFits, useResolveSpot, WhichBox, type BoxPick } from "./SpotPicker";
 
 interface Order {
   key: string;
@@ -71,7 +71,7 @@ export function ordersOf(wines: Wine[], purchases: Purchase[], groupBuys: GbRow[
     .sort((a, b) => (!a.date !== !b.date ? (a.date ? -1 : 1) : a.date.localeCompare(b.date) || a.title.localeCompare(b.title)));
 }
 
-const boxText = (s: string | null) => (s === NEW_LOOSE ? "new loose box" : s ? spotName(s) : "not placed");
+const boxText = (s: BoxPick, loc: Location) => (s === undefined ? chooseText(loc) : s === NEW_LOOSE ? "new loose box" : spotName(s));
 
 export default function Arrivals() {
   const { data, putWine, putGroupBuys } = useWorkbook();
@@ -90,9 +90,11 @@ export default function Arrivals() {
   const [extras, setExtras] = useState<(Found & { key: string })[]>([]);
   const [doc, setDoc] = useState<{ merchant: string; date: string } | null>(null);
   const [locPick, setLocPick] = useState<Location | null>(null);
-  const [spot, setSpot] = useState<string | null>(null);
+  const [spot, setSpot] = useState<BoxPick>(undefined);
+  const [ask, setAsk] = useState(false);
+  const fits = useFits();
   /** A different box for one wine. */
-  const [own, setOwn] = useState<Record<string, string | null>>({});
+  const [own, setOwn] = useState<Record<string, BoxPick>>({});
   const [editing, setEditing] = useState<Wine | null>(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
@@ -101,7 +103,10 @@ export default function Arrivals() {
   // Where they go: as you choose, else Home when every ticked wine was bought for Home.
   const homeOnly = chosen.length > 0 && chosen.every((w) => (w.home ?? 0) > 0 && (w.kc ?? 0) === 0);
   const loc: Location = locPick ?? (!isActive("K Cellars") || (homeOnly && isActive("Home")) ? "Home" : "K Cellars");
-  const boxFor = (w: Wine) => (w.wineId! in own ? own[w.wineId!] : spot);
+  const boxFor = (w: Wine): BoxPick => own[w.wineId!] === undefined ? spot : own[w.wineId!];
+  /** The ticked bottles going into a box. */
+  const goingTo = (s: BoxPick) => chosen.filter((w) => boxFor(w) === s).map((w) => ({ w, n: cameOf(w) }));
+  const unboxed = chosen.some((w) => needsBox(data.layout, loc, boxFor(w)));
   const cameOf = (w: Wine) => Math.min(came[w.wineId!] ?? comingOf(w), comingOf(w));
   const total = chosen.reduce((s, w) => s + cameOf(w), 0);
   /** Bottles of the ticked wines that didn't come this time. */
@@ -119,8 +124,9 @@ export default function Arrivals() {
 
   function pickLoc(l: Location) {
     setLocPick(l);
-    setSpot(null);
+    setSpot(undefined);
     setOwn({});
+    setAsk(false);
   }
 
   /** Ticks the wines the photo shows; the rest are listed as not on their way. */
@@ -154,11 +160,14 @@ export default function Arrivals() {
     });
   }
 
-  async function save() {
+  /** `skip`: those without a box are left not placed. */
+  async function save(skip = false) {
+    if (unboxed && !skip) return setAsk(true);
+    setAsk(false);
     setBusy(true);
     let done = 0;
-    const resolved = new Map<string | null, string | null>();
-    const resolve = async (s: string | null) => {
+    const resolved = new Map<BoxPick, string | null>();
+    const resolve = async (s: BoxPick) => {
       // A "new loose box" is made once, however many wines go into it.
       if (!resolved.has(s)) resolved.set(s, await resolveSpot(s));
       return resolved.get(s) ?? null;
@@ -166,6 +175,7 @@ export default function Arrivals() {
     const before = chosen.map((w) => ({ ...w }));
     const gone: Came[] = chosen.map((w) => ({ wineId: w.wineId!, n: cameOf(w), left: comingOf(w) - cameOf(w) }));
     const gbBefore = data.groupBuys;
+    const into = [...new Set(chosen.map(boxFor))].map((s) => ({ loc, spot: s, going: goingTo(s) }));
     try {
       for (const w of chosen) {
         setStep(`${done + 1} of ${chosen.length}`);
@@ -176,15 +186,17 @@ export default function Arrivals() {
       const gb = await arriveGroupBuyWines(file, gone).catch(() => null);
       if (gb) putGroupBuys(gb);
       const ticked = gb ? newlyArrived(gbBefore, gb) : [];
+      const learned = await fits.learn(into);
       celebrate("arrive");
       toast({
-        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${placeName(loc)} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.${later ? ` ${later} still on the way.` : ""}`,
+        text: `${done} wine${done === 1 ? "" : "s"} arrived at ${placeName(loc)} · ${bottles(total)}${gb ? ", and in Group Buys" : ""}.${learned.note}${later ? ` ${later} still on the way.` : ""}`,
         action: {
           label: "Undo",
           run: async () => {
             try {
               for (const w of before) putWine(await undoArrived(file, w));
               if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(file, ticked));
+              await learned.undo();
               toast({ text: "Undone: back on their way." });
             } catch (e) {
               toast({ text: describeError(e), error: true });
@@ -303,7 +315,7 @@ export default function Arrivals() {
               <button key={l} className={l === loc ? "on" : ""} onClick={() => pickLoc(l)}>{placeName(l)}</button>
             ))}
           </div>
-          <SpotSelect loc={loc} value={spot} onChange={(s) => setSpot(s)} />
+          <SpotSelect loc={loc} value={spot} onChange={setSpot} ask={ask && unboxed} going={goingTo(spot)} fits={fits} />
           <div className="ar-chosen">
             {chosen.map((w) => (
               <div key={w.wineId} className="ar-row">
@@ -311,7 +323,7 @@ export default function Arrivals() {
                   <TypeDot type={w.type} /> {w.producer} {shortName(w)} {w.vintage ?? ""} <span className="muted">×{cameOf(w)}</span>
                 </span>
                 <button type="button" className="chip-btn ar-box" onClick={() => setEditing(w)} aria-label={`Box for ${w.producer ?? ""} ${shortName(w)}`}>
-                  {boxText(boxFor(w))}
+                  {boxText(boxFor(w), loc)}
                 </button>
               </div>
             ))}
@@ -320,10 +332,11 @@ export default function Arrivals() {
       )}
 
       {chosen.length > 0 && (
-        <div className={`save-bar ar-bar${later > 0 ? " split" : ""}`}>
+        <div className={`save-bar ar-bar${later > 0 ? " split" : ""}${ask && unboxed ? " ask" : ""}`}>
+          {ask && unboxed && <WhichBox loc={loc} busy={busy} onSkip={() => void save(true)} />}
           {/* Where they'll go, with a way down to change it (the list can be long). */}
           <button type="button" className="link small ar-dest" onClick={() => document.getElementById("ar-where")?.scrollIntoView({ behavior: "smooth", block: "center" })}>
-            {placeName(loc)} · {boxText(spot)} ▾
+            {placeName(loc)} · {boxText(spot, loc)} ▾
           </button>
           {later > 0 && <span className="muted small">{later} still on the way</span>}
           <button className="primary" disabled={busy} onClick={() => void save()}>
@@ -334,7 +347,13 @@ export default function Arrivals() {
 
       {editing && (
         <Modal title={`${editing.producer ?? ""} ${shortName(editing)} ${editing.vintage ?? ""}`.trim()} onClose={() => setEditing(null)}>
-          <SpotSelect loc={loc} value={boxFor(editing)} onChange={(s) => setOwn((o) => ({ ...o, [editing.wineId!]: s }))} />
+          <SpotSelect
+            loc={loc}
+            value={boxFor(editing)}
+            onChange={(s) => setOwn((o) => ({ ...o, [editing.wineId!]: s }))}
+            going={goingTo(boxFor(editing))}
+            fits={fits}
+          />
           <div className="actions">
             <button className="primary" onClick={() => setEditing(null)}>Done</button>
           </div>

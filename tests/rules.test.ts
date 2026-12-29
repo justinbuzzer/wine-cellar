@@ -14,7 +14,7 @@ import { freeOf, isDismissed, noteGroups, reservedByWine, trimChanges, type RsRo
 import { offered, priceFromRule } from "../src/salelistmodel";
 import { salesTotals, toSale } from "../src/salesmodel";
 import { cellAddress, colIndex, colLetter, parseAddress } from "../src/sheet";
-import { bottleFormat, bottleShape, learnedSize, spaceOf, usedBySpot } from "../src/space";
+import { bottleFormat, bottleShape, learnedSize, roomyFor, shortOf, spaceOf, usedBySpot } from "../src/space";
 import { changeSpots, DEFAULT_LAYOUT, formatSpots, layoutFromRows, layoutRows, looseSpots, normSpot, parseSpots, withLooseAdded, withLooseRemoved } from "../src/spots";
 
 const wine = (o: Partial<Wine>): Wine => ({ ...toWine({}), wineId: "W1", producer: "Example", name: "Wine", vintage: 2015, kc: 0, home: 0, ...o, qty: (o.kc ?? 0) + (o.home ?? 0) });
@@ -69,6 +69,24 @@ describe("boxes and racks", () => {
     const used = usedBySpot([wine({ region: "Champagne", kc: 6, kcSpots: "A1" }), wine({ wineId: "W2", kc: 9, kcSpots: "A1", status: "NYA" })], "K Cellars");
     expect(spaceOf({ ...DEFAULT_LAYOUT, boxSize: 14 }, used, "A1")).toMatchObject({ bottles: 6, free: 5, full: false });
     expect(learnedSize(used.get("A1")!)).toBe(8.4);
+  });
+  it("knows when bottles won't fit in a box, and which boxes would take them", () => {
+    const l = { ...DEFAULT_LAYOUT, boxSize: 14, looseSize: 14 };
+    const used = usedBySpot([
+      wine({ kc: 12, kcSpots: "A1" }), wine({ wineId: "W2", kc: 20, kcSpots: "B1" }), wine({ wineId: "W3", kc: 9, kcSpots: "C1" }), wine({ wineId: "W4", kc: 2, kcSpots: "D1" }),
+    ], "K Cellars");
+    const three = [{ w: wine({ region: "Burgundy" }), n: 3 }];
+    expect(shortOf(l, used, "A1", three)).toEqual({ fits: 1, of: 3, holds: 15.6 });
+    expect(shortOf(l, used, "A1", [{ w: wine({}), n: 2 }])).toBeNull();
+    expect(shortOf(l, used, "B1", three)).toMatchObject({ fits: 0, holds: 23.6 });
+    // Set to hold that many, they fit, and it's full once they're in.
+    expect(shortOf({ ...l, sizes: { A1: 15.6 } }, used, "A1", three)).toBeNull();
+    // No size known, or nothing going in: nothing to say.
+    expect(shortOf(l, used, "A top", three)).toBeNull();
+    expect(shortOf(l, used, "B1", [])).toBeNull();
+    expect(roomyFor(l, used, ["A1", "B1", "C1", "D1", "L1"], three)).toEqual(["D1", "C1"]);
+    expect(roomyFor(l, used, ["A1", "B1", "C1", "D1", "L1"], three, ["D1"])).toEqual(["C1"]);
+    expect(roomyFor(l, used, ["A1", "B1", "L1"], three)).toEqual(["L1"]);
   });
   it("lists where a sale list's bottles are, in walking order", () => {
     const needs = [

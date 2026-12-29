@@ -16,7 +16,7 @@ import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../sal
 import { boxColour, colourLabel, comingOf, isSetUp, onOrder, ownedOf, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
 import BoxMap from "./BoxMap";
 import { NotHere, useBoxFix } from "./BoxFix";
-import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
+import { MoveSheet, needsBox, NEW_LOOSE, NOTHING_LEARNED, SpotSelect, useFits, useResolveSpot, WhichBox, type BoxPick, type Learned } from "./SpotPicker";
 import type { Place } from "../boxfix";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
 import type { Purchase } from "../purchasemodel";
@@ -162,14 +162,14 @@ export default function WineDetail({ id }: { id: string }) {
   };
 
   /** Runs a write, updates the app, and offers Undo when possible. */
-  async function act(op: () => Promise<Wine>, message: string, undo?: () => Promise<Wine>) {
+  async function act(op: () => Promise<Wine>, message: string | (() => string), undo?: () => Promise<Wine>) {
     setBusy(true);
     try {
       const w = await op();
       putWine(w);
       setDialog(null);
       toast({
-        text: message,
+        text: typeof message === "string" ? message : message(),
         action: undo && {
           label: "Undo",
           run: async () => {
@@ -609,15 +609,22 @@ export default function WineDetail({ id }: { id: string }) {
             const was = wine.coming;
             void act(() => setComing(itemId, id, n), n ? `${n} on the way now.` : "None on the way now.", () => setComing(itemId, id, was));
           }}
-          onFound={(l, n, chosen) => {
+          onFound={(l, n, chosen, learn) => {
             let spot: string | null = null;
+            let learned = NOTHING_LEARNED;
             return act(
               async () => {
                 spot = await resolveSpot(chosen);
-                return adjustBottles(itemId, id, { [l]: n }, { [l]: { to: spot } });
+                const w = await adjustBottles(itemId, id, { [l]: n }, { [l]: { to: spot } });
+                learned = await learn();
+                return w;
               },
-              `Found ${bottles(n)} at ${placeName(l)}.`,
-              () => adjustBottles(itemId, id, { [l]: -n }, { [l]: { from: spot } }),
+              () => `Found ${bottles(n)} at ${placeName(l)}.${learned.note}`,
+              async () => {
+                const w = await adjustBottles(itemId, id, { [l]: -n }, { [l]: { from: spot } });
+                await learned.undo();
+                return w;
+              },
             );
           }}
         />
@@ -647,7 +654,7 @@ export default function WineDetail({ id }: { id: string }) {
           from={moving.from}
           n={moving.n}
           // Found in another box: usually at the same place.
-          to={(moving.place || moving.n) && moving.from ? { loc: moving.from.loc, spot: null } : undefined}
+          to={(moving.place || moving.n) && moving.from ? { loc: moving.from.loc } : undefined}
           title={moving.place ? "Place bottles" : undefined}
           onClose={() => setMoving(null)}
         />
@@ -658,7 +665,8 @@ export default function WineDetail({ id }: { id: string }) {
           wine={wine}
           busy={busy}
           onClose={() => setDialog(null)}
-          onSave={(l, chosen, n) => {
+          onSave={(l, chosen, n, learn) => {
+            let learned = NOTHING_LEARNED;
             const before = { ...wine };
             const left = way - n;
             const gbBefore = data.groupBuys;
@@ -673,11 +681,13 @@ export default function WineDetail({ id }: { id: string }) {
                   putGroupBuys(rows);
                   ticked = newlyArrived(gbBefore, rows);
                 }, () => {});
+                learned = await learn();
                 return w;
               },
-              left > 0 ? `${bottles(n)} arrived at ${placeName(l)}. ${left} still on the way.` : `Marked as arrived at ${placeName(l)}.`,
+              () => (left > 0 ? `${bottles(n)} arrived at ${placeName(l)}. ${left} still on the way.` : `Marked as arrived at ${placeName(l)}.`) + learned.note,
               async () => {
                 if (ticked.length) putGroupBuys(await unarriveGroupBuyRows(itemId, ticked));
+                await learned.undo();
                 return undoArrived(itemId, before);
               },
             );
@@ -851,7 +861,7 @@ function AdjustDialog({
   onRemove: (r: RemoveRequest) => void;
   /** Can't be found (stays counted, in no box) or opened. */
   onSay: (at: Place, n: number, what: "lost" | "opened", occasion: string) => void;
-  onFound: (l: Location, n: number, spot: string | null) => void;
+  onFound: (l: Location, n: number, spot: BoxPick, learn: () => Promise<Learned>) => void;
   /** The number on the way was wrong (an order came up short, or was cancelled). */
   onComing: (n: number) => void;
 }) {
@@ -860,7 +870,10 @@ function AdjustDialog({
   const now = at(loc);
   const [target, setTarget] = useState(now - (start?.n ?? 0));
   const [from, setFrom] = useState<string | null>(() => (start ? start.spot : firstSpot(wine, loc)));
-  const [to, setTo] = useState<string | null>(null);
+  const [to, setTo] = useState<BoxPick>(undefined);
+  const [ask, setAsk] = useState(false);
+  const fits = useFits();
+  const { data } = useWorkbook();
   const [picked, setPicked] = useState<Why | null>(null);
   const [unsaid, setUnsaid] = useState(false);
   const [note, setNote] = useState("");
@@ -872,9 +885,14 @@ function AdjustDialog({
   const diff = target - now;
   const reasons = whys(from);
   const why = reasons.find((r) => r.key === picked)?.key ?? null;
+  const going = [{ w: wine, n: diff }];
+  const found = (pick: BoxPick) => {
+    if (needsBox(data.layout, loc, pick)) return setAsk(true);
+    onFound(loc, diff, pick, () => fits.learn([{ loc, spot: pick, going }]));
+  };
   const save = () => {
     if (way !== null) return onComing(way);
-    if (diff > 0) return onFound(loc, diff, to);
+    if (diff > 0) return found(to);
     if (why === null) return setUnsaid(true);
     if (why === "lost" || why === "opened") return onSay({ loc, spot: from }, -diff, why, note);
     onRemove({ loc, n: -diff, spot: from, reason: why, note, purchase: why === "mistake" && fixPurchase ? lastPurchase : null });
@@ -884,7 +902,8 @@ function AdjustDialog({
     setLoc(l);
     setTarget(at(l));
     setFrom(firstSpot(wine, l));
-    setTo(null);
+    setTo(undefined);
+    setAsk(false);
   };
   const pickFrom = (sp: string | null) => {
     setFrom(sp);
@@ -935,7 +954,8 @@ function AdjustDialog({
       {diff > 0 && (
         <>
           <p className="muted small adj-why">{diff} found (not a purchase)</p>
-          <SpotSelect loc={loc} value={to} onChange={setTo} />
+          <SpotSelect loc={loc} value={to} onChange={setTo} ask={ask} going={going} fits={fits} />
+          {ask && to === undefined && <WhichBox loc={loc} busy={busy} onSkip={() => found(null)} />}
         </>
       )}
       <div className="actions">
@@ -957,11 +977,19 @@ function AdjustDialog({
 
 function ArrivedDialog({
   wine, busy, onClose, onSave,
-}: { wine: Wine; busy: boolean; onClose: () => void; onSave: (l: Location, spot: string | null, n: number) => void }) {
+}: { wine: Wine; busy: boolean; onClose: () => void; onSave: (l: Location, spot: BoxPick, n: number, learn: () => Promise<Learned>) => void }) {
+  const { data } = useWorkbook();
+  const fits = useFits();
+  const [ask, setAsk] = useState(false);
   const way = comingOf(wine);
   const [n, setN] = useState(way);
   const [loc, setLoc] = useState<Location>(isActive("K Cellars") && ((wine.kc ?? 0) > 0 || !isActive("Home")) ? "K Cellars" : "Home");
-  const [spot, setSpot] = useState<string | null>(null);
+  const [spot, setSpot] = useState<BoxPick>(undefined);
+  const going = [{ w: wine, n }];
+  const save = (pick: BoxPick) => {
+    if (needsBox(data.layout, loc, pick)) return setAsk(true);
+    onSave(loc, pick, n, () => fits.learn([{ loc, spot: pick, going }]));
+  };
   return (
     <Modal title="Where did the bottles go?" onClose={onClose}>
       {way > 1 && (
@@ -977,16 +1005,18 @@ function ArrivedDialog({
             className={l === loc ? "on" : ""}
             onClick={() => {
               setLoc(l);
-              setSpot(null);
+              setSpot(undefined);
+              setAsk(false);
             }}
           >
             {placeName(l)}
           </button>
         ))}
       </div>
-      <SpotSelect loc={loc} value={spot} onChange={setSpot} />
+      <SpotSelect loc={loc} value={spot} onChange={setSpot} ask={ask} going={going} fits={fits} />
+      {ask && spot === undefined && <WhichBox loc={loc} busy={busy} onSkip={() => save(null)} />}
       <div className="actions">
-        <button className="primary" disabled={busy} onClick={() => onSave(loc, spot, n)}>
+        <button className="primary" disabled={busy} onClick={() => save(spot)}>
           {busy ? "Saving…" : `✓ ${n < way ? `${n} of ${way} arrived` : "Arrived"} at ${placeName(loc)}${spot && spot !== NEW_LOOSE ? ` · ${spot}` : ""}`}
         </button>
       </div>

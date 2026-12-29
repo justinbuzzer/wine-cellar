@@ -10,7 +10,7 @@ import { describeError, useWorkbook } from "../store";
 import { wineLabel } from "../stocktakemodel";
 import { Modal, Stepper, useToast } from "../ui";
 import { BoxSheet, type BoxRow } from "./BoxCount";
-import { SpotSelect } from "./SpotPicker";
+import { needsBox, SpotSelect, type BoxPick } from "./SpotPicker";
 import { spotHref, spotRoute } from "./Storage";
 
 /** Saves what happened to a box's bottles, says so after `lead`, and offers Undo. Throws if nothing could be saved. */
@@ -89,7 +89,7 @@ export function CountBox({ loc, spot }: { loc: Location; spot: string }) {
   const [items, setItems] = useState<Record<string, number>>({});
   const [answers, setAnswers] = useState<Record<string, string>>({});
   /** "In another box": which one. */
-  const [boxes, setBoxes] = useState<Record<string, Place>>({});
+  const [boxes, setBoxes] = useState<Record<string, { loc: Location; spot?: BoxPick }>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -98,21 +98,21 @@ export function CountBox({ loc, spot }: { loc: Location; spot: string }) {
     const xs = choicesFor(r);
     return xs.find((x) => x.key === answers[r.id]) ?? xs[0];
   };
-  const boxOf = (r: BoxRow): Place => boxes[r.id] ?? { loc, spot: null };
+  const boxOf = (r: BoxRow): { loc: Location; spot?: BoxPick } => boxes[r.id] ?? { loc };
 
   function fixOf(r: BoxRow): Fix {
     const base = { wineId: r.id, n: Math.abs(r.n - r.listed) };
     const { key, from } = answerOf(r);
     if (from) return { ...base, what: "from", from };
-    if (key === "moved") return { ...base, what: "moved", to: boxOf(r) };
+    if (key === "moved") return { ...base, what: "moved", to: { loc: boxOf(r).loc, spot: boxOf(r).spot ?? null } };
     if (key === "broken" || key === "gift") return { ...base, what: "removed", reason: key as RemoveReason };
     return { ...base, what: key as "lost" | "opened" | "arrived" | "extra" };
   }
 
   async function save(rows: BoxRow[], total: number) {
     const changed = rows.filter((r) => r.n !== r.listed);
-    const unsaid = changed.find((r) => r.n < r.listed && answerOf(r).key === "moved" && boxOf(r).loc === loc && (boxOf(r).spot === null || boxOf(r).spot === spot));
-    if (unsaid) return setError(`Choose which ${loc === "Home" ? "rack" : "box"} ${wineLabel(unsaid.w, unsaid.id)} is in.`);
+    const unsaid = changed.find((r) => r.n < r.listed && answerOf(r).key === "moved" && (needsBox(data.layout, boxOf(r).loc, boxOf(r).spot) || (boxOf(r).loc === loc && boxOf(r).spot === spot)));
+    if (unsaid) return setError(`Choose which ${boxOf(unsaid).loc === "Home" ? "rack" : "box"} ${wineLabel(unsaid.w, unsaid.id)} is in.`);
     setError(null);
     if (!changed.length) {
       toast({ text: total === 0 ? `${spotName(spot)} is empty, as listed.` : `${spotName(spot)}: ${total === 1 ? "the bottle is" : `all ${total} are`} here.` });
@@ -146,11 +146,11 @@ export function CountBox({ loc, spot }: { loc: Location; spot: string }) {
             {activeLocations().length > 1 && (
               <div className="seg">
                 {activeLocations().map((l) => (
-                  <button key={l} type="button" className={box.loc === l ? "on" : ""} onClick={() => { setBoxes({ ...boxes, [r.id]: { loc: l, spot: null } }); setError(null); }}>{placeName(l)}</button>
+                  <button key={l} type="button" className={box.loc === l ? "on" : ""} onClick={() => { setBoxes({ ...boxes, [r.id]: { loc: l } }); setError(null); }}>{placeName(l)}</button>
                 ))}
               </div>
             )}
-            <SpotSelect loc={box.loc} value={box.spot} allowNew={false} none={box.loc === loc ? `Which ${loc === "Home" ? "rack" : "box"}?` : undefined} onChange={(s) => { setBoxes({ ...boxes, [r.id]: { loc: box.loc, spot: s } }); setError(null); }} />
+            <SpotSelect loc={box.loc} value={box.spot} allowNew={false} allowNone={box.loc !== loc} onChange={(s) => { setBoxes({ ...boxes, [r.id]: { loc: box.loc, spot: s } }); setError(null); }} />
           </>
         )}
       </div>
