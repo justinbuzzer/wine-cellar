@@ -555,6 +555,12 @@ button.st-review-btn { height: 36px; padding: 0 12px; font-size: 0.9rem; }
 .st-name .dot { vertical-align: 1px; }
 .st-producer { font-weight: 600; }
 .st-meta { font-size: 0.74rem; color: var(--muted); margin-top: 1px; }
+/* One-box count: what happened to a bottle, under its wine. */
+.st-row:has(.st-why) { flex-wrap: wrap; }
+.st-why { flex: 1 0 100%; padding: 2px 0 4px; }
+.st-why .chip-btn { padding: 5px 11px; font-size: 0.82rem; }
+.st-why .seg { margin: 8px 0 0; }
+.st-why .spot-select { margin: 8px 0 0; }
 .st-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--gold); color: var(--accent-ink); font-weight: 700; }
 .st-step { display: flex; align-items: center; gap: 2px; flex: none; }
 .st-step button { width: 32px; height: 32px; padding: 0; font-size: 1.05rem; line-height: 1; border-radius: 50%; }
@@ -628,6 +634,7 @@ a.chip-btn { text-decoration: none; color: inherit; }
 .where-row a { flex: 1; color: inherit; text-decoration: none; }
 .where-row.where-way > span { flex: 1; }
 .where-row b { min-width: 20px; text-align: right; }
+.where-row .nh { white-space: nowrap; }
 .wd-map summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-size: 0.85rem; color: var(--accent); padding: 4px 0; }
 .wd-map summary::-webkit-details-marker { display: none; }
 .wd-map summary::after { content: ""; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin-top: -3px; transition: transform 0.15s; }
@@ -696,6 +703,8 @@ button.compare-btn { letter-spacing: 0; padding: 0 12px; font-size: 0.88rem; fle
 .spot-cell.started { border-color: var(--gold); border-width: 2px; }
 .st-box-bar { flex-wrap: wrap; gap: 8px 12px; }
 .st-box-bar .primary { flex: 1; }
+.st-box-bar .form-errors { flex: 1 0 100%; padding-left: 0; }
+@media (max-width: 640px) { .st-box-bar .primary { max-width: none; } }
 .add-results { display: grid; gap: 6px; margin-top: 8px; }
 .add-result {
   display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left;

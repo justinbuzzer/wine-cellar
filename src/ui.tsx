@@ -290,7 +290,7 @@ const panelOpen: Record<string, boolean> = {};
  * filters (with a count of filters in use), a short summary and the buttons.
  */
 export function FilterHeader({
-  id, q, onQ, placeholder, active, summary, actions, onClear, watch, children,
+  id, q, onQ, placeholder, active, summary, tool, actions, onClear, watch, children,
 }: {
   id: string;
   /** Changes whenever the search, filters or sort change. */
@@ -301,6 +301,8 @@ export function FilterHeader({
   /** How many filters are in use (search and sort aren't counted). */
   active: number;
   summary: ReactNode;
+  /** A small button beside the filters' own, kept on phones too. */
+  tool?: ReactNode;
   actions: ReactNode;
   /** Shown as "Clear" after the filter chips when something is set. */
   onClear?: () => void;
@@ -348,6 +350,7 @@ export function FilterHeader({
           <Chev up={open} />
           {active > 0 && <span className="fhead-count">{active}</span>}
         </button>
+        {tool}
         <div className="fhead-sum">{summary}</div>
         <div className="fhead-actions">{actions}</div>
       </div>

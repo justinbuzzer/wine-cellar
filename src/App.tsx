@@ -319,7 +319,7 @@ function Routes() {
     case "settings":
       return <Settings key={arg ?? ""} arg={arg} />;
     case "storage":
-      return <Storage key={`${arg ?? ""}-${sub ?? ""}`} loc={arg} spot={sub} />;
+      return <Storage key={`${arg ?? ""}-${sub ?? ""}-${subArg ?? ""}`} loc={arg} spot={sub} step={subArg} />;
     case "edit":
       return <WineForm key={`edit-${arg}`} id={arg} />;
     case "list":

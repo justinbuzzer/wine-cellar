@@ -12,19 +12,23 @@ import {
   sourceKey, spotTotals, spotsFor, strays, topSpot, winesIn, boxColour, looseSpots,
 } from "../spots";
 import { describeError, useWorkbook } from "../store";
-import { startStocktake, useStocktake } from "../stocktake";
-import { LOC_SLUG, newStocktake } from "../stocktakemodel";
+import { useStocktake } from "../stocktake";
+import { LOC_SLUG } from "../stocktakemodel";
 import { bottles, FillBar, Modal, TypeDot, useLongPress, useToast } from "../ui";
+import { CountBox } from "./BoxFix";
 import { MoveSheet, useRemoveLoose } from "./SpotPicker";
 
 const SLUG: Record<Location, string> = { "K Cellars": "kc", Home: "home" };
 const fromSlug = (s: string | undefined): Location | null => (s === "kc" ? "K Cellars" : s === "home" ? "Home" : null);
 /** In links, "unplaced" stands for the bottles not in any box. */
 const UNPLACED = "unplaced";
-export const spotHref = (loc: Location, spot: string | null) => href(`storage/${SLUG[loc]}/${encodeURIComponent(spot ?? UNPLACED)}`);
+export const spotRoute = (loc: Location, spot: string | null) => `storage/${SLUG[loc]}/${encodeURIComponent(spot ?? UNPLACED)}`;
+export const spotHref = (loc: Location, spot: string | null) => href(spotRoute(loc, spot));
 
-export default function Storage({ loc, spot }: { loc?: string; spot?: string }) {
+/** #/storage, #/storage/kc/B2, #/storage/kc/B2/count. */
+export default function Storage({ loc, spot, step }: { loc?: string; spot?: string; step?: string }) {
   const l = fromSlug(loc);
+  if (l && spot && spot !== UNPLACED && step === "count") return <CountBox key={`${l}|${spot}`} loc={l} spot={spot} />;
   if (l && spot) return <SpotView key={`${l}|${spot}`} loc={l} spot={spot === UNPLACED ? null : spot} />;
   return <Overview />;
 }
@@ -203,11 +207,8 @@ function SpotView({ loc, spot }: { loc: Location; spot: string | null }) {
   const total = here.reduce((s, x) => s + x.n, 0);
   const title = `${placeName(loc)} · ${spotName(spot)}`;
   const st = useStocktake();
-  /** Count this box: joins a stocktake under way, or starts one for it. */
-  const count = (s: string) => {
-    if (!st) startStocktake(data.file.id, newStocktake());
-    go(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(s)}/storage`);
-  };
+  /** Count this box on its own, or as part of the stocktake if one is under way. */
+  const count = (s: string) => go(st ? `stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(s)}/storage` : `${spotRoute(loc, s)}/count`);
   const { putLayout } = useWorkbook();
   const toast = useToast();
   /** Renaming this loose box: the name being typed. */

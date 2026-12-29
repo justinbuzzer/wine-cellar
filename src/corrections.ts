@@ -16,11 +16,31 @@ import { CORRECTION_ID, STOCKTAKE_SPEC } from "./stocktake";
 
 export type RemoveReason = "mistake" | "broken" | "gift" | "other";
 export const REMOVE_REASONS: { key: RemoveReason; label: string }[] = [
-  { key: "mistake", label: "Added by mistake" },
   { key: "broken", label: "Broken or lost" },
   { key: "gift", label: "Gave away" },
+  { key: "mistake", label: "Added by mistake" },
   { key: "other", label: "Other" },
 ];
+export const reasonLabel = (r: RemoveReason) => REMOVE_REASONS.find((x) => x.key === r)?.label ?? "Other";
+
+/** The adjustments log's row for `n` bottles taken off: `before` is how many were at `loc`. */
+export function correctionRow(wine: Wine, loc: Location, before: number, n: number, reason: RemoveReason, note: string): Record<string, Cell> {
+  return {
+    StocktakeID: CORRECTION_ID,
+    Date: excelSerial(todayIso()),
+    WineID: wine.wineId,
+    Producer: wine.producer ?? "",
+    Name: wine.name ?? "",
+    Vintage: wine.vintage ?? "",
+    Location: loc,
+    Expected: "",
+    Counted: "",
+    Before: before,
+    After: before - n,
+    Change: -n,
+    Reason: [reasonLabel(reason), note.trim()].filter(Boolean).join(": "),
+  };
+}
 export { CORRECTION_ID };
 
 /** The latest purchase of this wine (bottles bought, not a correction), to take a mistake off. */
@@ -60,26 +80,11 @@ export function removeBottles(itemId: string, wineId: string, r: RemoveRequest):
     const raw = at.row[at.col(LOCATION_COLUMN[r.loc])];
     const before = typeof raw === "number" ? raw : Number(raw) || 0;
     const wine = await takeBottles(wb, at, r.loc, r.n, r.spot);
-    const label = REMOVE_REASONS.find((x) => x.key === r.reason)?.label ?? "Other";
     let adjustId: string | null = null;
     let purchaseId: string | null = null;
     let purchases: Purchase[] | null = null;
     try {
-      const row = await appendLog(wb, STOCKTAKE_SPEC, {
-        StocktakeID: CORRECTION_ID,
-        Date: excelSerial(todayIso()),
-        WineID: wineId,
-        Producer: wine.producer ?? "",
-        Name: wine.name ?? "",
-        Vintage: wine.vintage ?? "",
-        Location: r.loc,
-        Expected: "",
-        Counted: "",
-        Before: before,
-        After: before - r.n,
-        Change: -r.n,
-        Reason: [label, r.note.trim()].filter(Boolean).join(": "),
-      } as Record<string, Cell>);
+      const row = await appendLog(wb, STOCKTAKE_SPEC, correctionRow(wine, r.loc, before, r.n, r.reason, r.note));
       adjustId = String(row["AdjustID"] ?? "") || null;
       if (r.reason === "mistake" && r.purchase?.date) {
         const p = await appendLog(

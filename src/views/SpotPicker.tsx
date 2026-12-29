@@ -44,8 +44,8 @@ export function useRemoveLoose() {
 
 /** A compact dropdown of a location's boxes or racks (for forms). */
 export function SpotSelect({
-  loc, value, onChange, allowNew = true, label = "Box or rack",
-}: { loc: Location; value: string | null; onChange: (s: string | null) => void; allowNew?: boolean; label?: string }) {
+  loc, value, onChange, allowNew = true, label = "Box or rack", none = "Not placed yet",
+}: { loc: Location; value: string | null; onChange: (s: string | null) => void; allowNew?: boolean; label?: string; none?: string }) {
   const { data } = useWorkbook();
   const l = data.layout;
   const used = useMemo(() => usedBySpot(data.wines, loc), [data.wines, loc]);
@@ -63,7 +63,7 @@ export function SpotSelect({
     <label className="field spot-select">
       <span>{loc === "Home" ? "Rack" : "Box"} at {placeName(loc)}</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} aria-label={label}>
-        <option value="">Not placed yet</option>
+        <option value="">{none}</option>
         {sized.length > 0 ? (
           <>
             {loc === "K Cellars" && hasGrid(l) && l.kcOverflow && (
@@ -195,13 +195,15 @@ const other = (l: Location): Location => (l === "Home" ? "K Cellars" : "Home");
  * Cellars, and placing bottles that aren't in a box yet. Several wines at once.
  */
 export function MoveSheet({
-  wines, from, to, onClose, title,
+  wines, from, to, n, onClose, title,
 }: {
   wines: Wine[];
   /** Where the bottles come from, when known (e.g. moving out of a box). */
   from?: { loc: Location; spot: string | null };
   /** Pre-chosen destination (e.g. adding bottles to a box). */
   to?: { loc: Location; spot: string | null };
+  /** How many to start with (a wine at a known place starts with all of them). */
+  n?: number;
   onClose: () => void;
   title?: string;
 }) {
@@ -222,7 +224,7 @@ export function MoveSheet({
         (to && srcs.find((s) => s.loc === to.loc && s.spot === null && sourceKey(s) !== avoid)) ??
         srcs.find((s) => sourceKey(s) !== avoid) ??
         srcs[0];
-      if (pick) out[w.wineId!] = { key: sourceKey(pick), n: fixed || (to && pick.spot === null) ? pick.n : 1 };
+      if (pick) out[w.wineId!] = { key: sourceKey(pick), n: n ?? (fixed || (to && pick.spot === null) ? pick.n : 1) };
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps

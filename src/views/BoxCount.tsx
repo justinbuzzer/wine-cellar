@@ -1,6 +1,6 @@
 import { placeName } from "../locations";
 import { Icon } from "../icons";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { allSpots, boxKey, boxProgress, doneSpots } from "../boxcount";
 import { shortName, type Wine } from "../data";
 import { bottleTitle, labelReaderOn, matchLabel, type LabelResult } from "../label";
@@ -94,64 +94,54 @@ export function BoxGrid({ loc }: { loc: Location }) {
   );
 }
 
-/** Counting one box: listed wines with their counts, plus anything else found in it. */
-export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; spot: string; fromStorage?: boolean }) {
+/** A wine in the box being counted: how many are there, and how many are listed. */
+export interface BoxRow {
+  id: string;
+  w: Wine;
+  n: number;
+  listed: number;
+}
+
+/**
+ * Counting what's in one box: the wines listed in it with − and +, a search for a bottle
+ * that isn't listed, and a line-up photo that counts them for you. Used by a stocktake and
+ * by the one-box count, which each save it their own way.
+ */
+export function BoxSheet({
+  loc, spot, back, status, items, onItems, locked = false, under, children,
+}: {
+  loc: Location;
+  spot: string;
+  back: ReactNode;
+  status: string;
+  /** The counts changed so far, by wine; the rest are as listed. */
+  items: Record<string, number>;
+  /** Every wine's count, after a change. */
+  onItems: (counts: Record<string, number>) => void;
+  locked?: boolean;
+  /** Shown under a wine, inside its row. */
+  under?: (r: BoxRow) => ReactNode;
+  /** The bar at the bottom, given the rows. */
+  children: (rows: BoxRow[], total: number) => ReactNode;
+}) {
   const { data } = useWorkbook();
   const toast = useToast();
-  const st = useStocktake();
-  const file = data.file.id;
   const [finding, setFinding] = useState(false);
   const [fq, setFq] = useState("");
   const [photo, setPhoto] = useState(false);
   const [unmatched, setUnmatched] = useState<string[]>([]);
   const byId = useMemo(() => new Map(data.wines.map((w) => [w.wineId, w])), [data.wines]);
-  const listed = useMemo(() => winesIn(data.wines, loc, spot), [data.wines, loc, spot]);
-  if (!st) {
-    return (
-      <section className="card">
-        <p>No stocktake in progress.</p>
-        <a href={href("stocktake")}>Stocktake →</a>
-      </section>
-    );
-  }
-  const check = st.boxes?.[boxKey(loc, spot)];
-  const locked = !!st.plan;
+  // In the order the box's own page lists them.
+  const listed = useMemo(
+    () => winesIn(data.wines, loc, spot).sort((a, b) => (a.wine.producer ?? "").localeCompare(b.wine.producer ?? "") || shortName(a.wine).localeCompare(shortName(b.wine))),
+    [data.wines, loc, spot],
+  );
   const listedN = new Map(listed.map((x) => [x.wine.wineId!, x.n]));
   /** What the box holds as counted so far: the listed bottles unless changed. */
-  const counts: Record<string, number> = { ...Object.fromEntries(listed.map((x) => [x.wine.wineId!, x.n])), ...(check?.items ?? {}) };
-  const ids = [...new Set([...listed.map((x) => x.wine.wineId!), ...Object.keys(check?.items ?? {})])];
-  const rows = ids.map((id) => ({ id, w: byId.get(id), n: counts[id] ?? 0, listed: listedN.get(id) ?? 0 })).filter((r) => r.w) as {
-    id: string; w: Wine; n: number; listed: number;
-  }[];
+  const counts: Record<string, number> = { ...Object.fromEntries(listedN), ...items };
+  const rows = Object.keys(counts).map((id) => ({ id, w: byId.get(id), n: counts[id] ?? 0, listed: listedN.get(id) ?? 0 })).filter((r) => r.w) as BoxRow[];
   const total = rows.reduce((s, r) => s + r.n, 0);
-
-  const save = (items: Record<string, number>, done: boolean) =>
-    setBox(file, data.wines, data.layout, loc, spot, { at: Date.now(), done, sealed: false, items });
-  const setN = (id: string, n: number) => save({ ...counts, [id]: Math.max(0, n) }, check?.done ?? false);
-
-  function finish() {
-    save(counts, true);
-    if (fromStorage) {
-      toast({ text: `${spot} checked.` });
-      go("stocktake/review");
-      return;
-    }
-    // On to the next box not yet checked, in layout order.
-    const order = allSpots(data.layout, data.wines, loc);
-    const done = new Set([...doneSpots(st!, loc), spot]);
-    const i = order.indexOf(spot);
-    const next = [...order.slice(i + 1), ...order.slice(0, Math.max(0, i))].find((s) => !done.has(s));
-    toast({ text: `${spot} checked.` });
-    if (next) go(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(next)}`);
-    else {
-      toast({ text: `Every ${loc === "Home" ? "rack" : "box"} at ${placeName(loc)} is checked. Review the differences when you're ready.` });
-      go(`stocktake/count/${LOC_SLUG[loc]}`);
-    }
-  }
-
-  function addFound(w: Wine, n = 1) {
-    save({ ...counts, [w.wineId!]: (counts[w.wineId!] ?? 0) + n }, check?.done ?? false);
-  }
+  const setN = (id: string, n: number) => onItems({ ...counts, [id]: Math.max(0, n) });
 
   /** A line-up photo: bottles recognised are added (listed wines go up to what the photo shows). */
   function fromPhoto(found: LabelResult[]) {
@@ -167,8 +157,8 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
       else missed.push(bottleTitle(r));
     }
     const next = { ...counts };
-    for (const [id, n] of tally) next[id] = listedN.has(id) ? Math.max(next[id] ?? 0, n) : (check?.items?.[id] ?? 0) + n;
-    save(next, check?.done ?? false);
+    for (const [id, n] of tally) next[id] = listedN.has(id) ? Math.max(next[id] ?? 0, n) : (items[id] ?? 0) + n;
+    onItems(next);
     setUnmatched(missed);
     toast({ text: `Photo: ${found.length} bottle${found.length === 1 ? "" : "s"} read, ${found.length - missed.length} matched to your wines.` });
   }
@@ -184,14 +174,10 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
 
   return (
     <>
-      {fromStorage ? (
-        <a className="back" href={spotHref(loc, spot)}>← {spotName(spot)}</a>
-      ) : (
-        <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
-      )}
+      {back}
       <div className="card-head">
         <h2 className="st-title">{placeName(loc)} · {spotName(spot)}</h2>
-        <span className="muted small">{check?.done ? "✓ checked" : check ? "started" : "not checked"}</span>
+        <span className="muted small">{status}</span>
       </div>
       {locked && <p className="notice">Applying this stocktake was interrupted. Finish it from the review before changing counts.</p>}
 
@@ -215,6 +201,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
                 <b>{r.n}</b>
                 <button type="button" disabled={locked} onClick={() => setN(r.id, r.n + 1)} aria-label={`One more ${wineLabel(r.w, r.id)}`}>+</button>
               </div>
+              {under?.(r)}
             </div>
           ))}
         </div>
@@ -247,7 +234,7 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
               key={w.wineId}
               className="st-find-row"
               onClick={() => {
-                addFound(w);
+                setN(w.wineId!, (counts[w.wineId!] ?? 0) + 1);
                 setFq("");
               }}
             >
@@ -262,14 +249,74 @@ export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; sp
         </section>
       )}
 
-      <div className="save-bar st-box-bar">
-        <button className="primary" disabled={locked} onClick={() => finish()}>
-          {rows.length === 0 || total === 0 ? "Empty ✓" : `${check?.done ? "Done" : loc === "Home" ? "Rack checked" : "Box checked"} ✓ ${bottles(total)}`}
-        </button>
-        {check && !locked && (
-          <button className="link" onClick={() => resetBox(file, loc, spot)}>Count again</button>
-        )}
-      </div>
+      {children(rows, total)}
     </>
+  );
+}
+
+/** Counting one box of a stocktake: it's checked off, and the differences wait for the review. */
+export function BoxCount({ loc, spot, fromStorage = false }: { loc: Location; spot: string; fromStorage?: boolean }) {
+  const { data } = useWorkbook();
+  const toast = useToast();
+  const st = useStocktake();
+  const file = data.file.id;
+  if (!st) {
+    return (
+      <section className="card">
+        <p>No stocktake in progress.</p>
+        <a href={href("stocktake")}>Stocktake →</a>
+      </section>
+    );
+  }
+  const check = st.boxes?.[boxKey(loc, spot)];
+  const locked = !!st.plan;
+  const save = (items: Record<string, number>, done: boolean) =>
+    setBox(file, data.wines, data.layout, loc, spot, { at: Date.now(), done, sealed: false, items });
+
+  function finish(rows: BoxRow[]) {
+    save(Object.fromEntries(rows.map((r) => [r.id, r.n])), true);
+    if (fromStorage) {
+      toast({ text: `${spot} checked.` });
+      go("stocktake/review");
+      return;
+    }
+    // On to the next box not yet checked, in layout order.
+    const order = allSpots(data.layout, data.wines, loc);
+    const done = new Set([...doneSpots(st!, loc), spot]);
+    const i = order.indexOf(spot);
+    const next = [...order.slice(i + 1), ...order.slice(0, Math.max(0, i))].find((s) => !done.has(s));
+    toast({ text: `${spot} checked.` });
+    if (next) go(`stocktake/box/${LOC_SLUG[loc]}/${encodeURIComponent(next)}`);
+    else {
+      toast({ text: `Every ${loc === "Home" ? "rack" : "box"} at ${placeName(loc)} is checked. Review the differences when you're ready.` });
+      go(`stocktake/count/${LOC_SLUG[loc]}`);
+    }
+  }
+
+  return (
+    <BoxSheet
+      loc={loc}
+      spot={spot}
+      back={fromStorage ? (
+        <a className="back" href={spotHref(loc, spot)}>← {spotName(spot)}</a>
+      ) : (
+        <a className="back" href={href(`stocktake/count/${LOC_SLUG[loc]}`)}>← All {loc === "Home" ? "racks" : "boxes"}</a>
+      )}
+      status={check?.done ? "✓ checked" : check ? "started" : "not checked"}
+      items={check?.items ?? {}}
+      onItems={(counts) => save(counts, check?.done ?? false)}
+      locked={locked}
+    >
+      {(rows, total) => (
+        <div className="save-bar st-box-bar">
+          <button className="primary" disabled={locked} onClick={() => finish(rows)}>
+            {rows.length === 0 || total === 0 ? "Empty ✓" : `${check?.done ? "Done" : loc === "Home" ? "Rack checked" : "Box checked"} ✓ ${bottles(total)}`}
+          </button>
+          {check && !locked && (
+            <button className="link" onClick={() => resetBox(file, loc, spot)}>Count again</button>
+          )}
+        </div>
+      )}
+    </BoxSheet>
   );
 }

@@ -13,9 +13,11 @@ import { describeError, useWorkbook } from "../store";
 import { bottles, celebrate, FoldCard, metaLine, Modal, ScoreBadge, Stepper, TypeDot, typeColour, typeName, useToast } from "../ui";
 import { LogoDialog, ProducerLogo, useLogos } from "../logos";
 import { formatHeld, formatPct, heldYears, newestSales, saleMoney } from "../salesmodel";
-import { boxColour, colourLabel, comingOf, isSetUp, ownedOf, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
+import { boxColour, colourLabel, comingOf, isSetUp, onOrder, ownedOf, placementOf, sourceKey, sourcesOf, spotName } from "../spots";
 import BoxMap from "./BoxMap";
+import { NotHere, useBoxFix } from "./BoxFix";
 import { MoveSheet, NEW_LOOSE, SpotSelect, useResolveSpot } from "./SpotPicker";
+import type { Place } from "../boxfix";
 import { lastPurchaseOf, removeBottles, REMOVE_REASONS, undoRemove, type RemoveReason, type RemoveRequest } from "../corrections";
 import type { Purchase } from "../purchasemodel";
 import { spotHref } from "./Storage";
@@ -93,7 +95,12 @@ export default function WineDetail({ id }: { id: string }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [more, setMore] = useState(false);
   /** The Move sheet: from a particular spot, or (empty) let it choose. */
-  const [moving, setMoving] = useState<{ from?: { loc: Location; spot: string | null }; place?: boolean } | null>(null);
+  const [moving, setMoving] = useState<{ from?: Place; place?: boolean; n?: number } | null>(null);
+  /** "Not here": the box that doesn't have the bottles it's said to. */
+  const [notHere, setNotHere] = useState<(Place & { n: number }) | null>(null);
+  /** Adjust count opened from Not here: that many fewer, from that box. */
+  const [fewer, setFewer] = useState<(Place & { n: number }) | null>(null);
+  const fixBottles = useBoxFix();
   const [justOpened, setJustOpened] = useState(false);
   const [logoOpen, setLogoOpen] = useState(false);
   const logos = useLogos();
@@ -371,7 +378,10 @@ export default function WineDetail({ id }: { id: string }) {
                 {s.spot === null && isSetUp(data.layout, s.loc) ? (
                   <button className="small" disabled={busy} onClick={() => setMoving({ from: s, place: true })}>Place</button>
                 ) : (
-                  <button className="small" disabled={busy} onClick={() => setMoving({ from: s })}>Move</button>
+                  <>
+                    {s.spot !== null && !onOrder(wine) && <button className="link small nh" disabled={busy} onClick={() => setNotHere(s)}>Not here</button>}
+                    <button className="small" disabled={busy} onClick={() => setMoving({ from: s })}>Move</button>
+                  </>
                 )}
               </div>
             ))}
@@ -404,7 +414,7 @@ export default function WineDetail({ id }: { id: string }) {
             {more && (
               <div className="more-menu" role="menu" onClick={() => setMore(false)}>
                 <button role="menuitem" disabled={busy} onClick={() => go(`purchase/wine/${id}`)}>＋ Add bottles</button>
-                <button role="menuitem" disabled={!hasLocations || busy} onClick={() => setDialog("adjust")}>± Adjust count</button>
+                <button role="menuitem" disabled={!hasLocations || busy} onClick={() => { setFewer(null); setDialog("adjust"); }}>± Adjust count</button>
                 <button role="menuitem" disabled={!hasLocations || busy || stocked.length === 0} onClick={() => setMoving({})}><Icon name="move" /> Move</button>
                 {data.prefs.features.reserving && <button role="menuitem" disabled={busy || wine.qty === 0} onClick={() => setDialog("reserve")}><Icon name="lock" /> Reserve</button>}
                 <button role="menuitem" onClick={() => go(`edit/${id}`)}><Icon name="edit" /> Edit details</button>
@@ -581,8 +591,20 @@ export default function WineDetail({ id }: { id: string }) {
           at={at}
           busy={busy}
           lastPurchase={lastPurchaseOf(data.purchases, id)}
+          start={fewer}
           onClose={() => setDialog(null)}
           onRemove={(r) => void remove(r)}
+          onSay={async (place, n, what, occasion) => {
+            setBusy(true);
+            try {
+              await fixBottles(place, [{ wineId: id, n, what, occasion }], place.spot === null ? placeName(place.loc) : spotName(place.spot));
+              setDialog(null);
+            } catch (e) {
+              toast({ text: describeError(e), error: true });
+            } finally {
+              setBusy(false);
+            }
+          }}
           onComing={(n) => {
             const was = wine.coming;
             void act(() => setComing(itemId, id, n), n ? `${n} on the way now.` : "None on the way now.", () => setComing(itemId, id, was));
@@ -601,11 +623,31 @@ export default function WineDetail({ id }: { id: string }) {
         />
       )}
 
+      {notHere && (
+        <NotHere
+          wineId={id}
+          at={{ loc: notHere.loc, spot: notHere.spot }}
+          have={notHere.n}
+          onClose={() => setNotHere(null)}
+          onMove={(n) => {
+            setMoving({ from: { loc: notHere.loc, spot: notHere.spot }, n });
+            setNotHere(null);
+          }}
+          onOther={(n) => {
+            setFewer({ ...notHere, n });
+            setNotHere(null);
+            setDialog("adjust");
+          }}
+        />
+      )}
+
       {moving && (
         <MoveSheet
           wines={[wine]}
           from={moving.from}
-          to={moving.place && moving.from ? { loc: moving.from.loc, spot: null } : undefined}
+          n={moving.n}
+          // Found in another box: usually at the same place.
+          to={(moving.place || moving.n) && moving.from ? { loc: moving.from.loc, spot: null } : undefined}
           title={moving.place ? "Place bottles" : undefined}
           onClose={() => setMoving(null)}
         />
@@ -783,30 +825,44 @@ export function formatDay(iso: string | null): string {
   return d.toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+/** Why there are fewer: the same answers as Not here, and the ones only a correction needs. None is picked for you. */
+type Why = "lost" | "opened" | RemoveReason;
+const whys = (from: string | null): { key: Why; label: string }[] => [
+  // Already in no box: there's nothing to change.
+  ...(from === null ? [] : [{ key: "lost" as const, label: "Can't find it" }]),
+  { key: "opened", label: "Opened" },
+  ...REMOVE_REASONS,
+];
+
 /**
  * ± Adjust count: the right number at K Cellars or Home. Fewer asks why (and can take a
  * mistake off its purchase); more is bottles found, not bought (+ Add bottles records a purchase).
  */
 function AdjustDialog({
-  wine, at, busy, lastPurchase, onClose, onRemove, onFound, onComing,
+  wine, at, busy, lastPurchase, start, onClose, onRemove, onSay, onFound, onComing,
 }: {
   wine: Wine;
   at: (l: Location) => number;
   busy: boolean;
   lastPurchase: Purchase | null;
+  /** Opened from Not here: that many fewer, from that box. */
+  start: (Place & { n: number }) | null;
   onClose: () => void;
   onRemove: (r: RemoveRequest) => void;
+  /** Can't be found (stays counted, in no box) or opened. */
+  onSay: (at: Place, n: number, what: "lost" | "opened", occasion: string) => void;
   onFound: (l: Location, n: number, spot: string | null) => void;
   /** The number on the way was wrong (an order came up short, or was cancelled). */
   onComing: (n: number) => void;
 }) {
   const [way, setWay] = useState<number | null>(null);
-  const [loc, setLoc] = useState<Location>(() => LOCATIONS.find((l) => at(l) > 0) ?? LOCATIONS[0]);
+  const [loc, setLoc] = useState<Location>(() => start?.loc ?? LOCATIONS.find((l) => at(l) > 0) ?? LOCATIONS[0]);
   const now = at(loc);
-  const [target, setTarget] = useState(now);
-  const [from, setFrom] = useState<string | null>(() => firstSpot(wine, loc));
+  const [target, setTarget] = useState(now - (start?.n ?? 0));
+  const [from, setFrom] = useState<string | null>(() => (start ? start.spot : firstSpot(wine, loc)));
   const [to, setTo] = useState<string | null>(null);
-  const [reason, setReason] = useState<RemoveReason>("mistake");
+  const [picked, setPicked] = useState<Why | null>(null);
+  const [unsaid, setUnsaid] = useState(false);
   const [note, setNote] = useState("");
   const [fixPurchase, setFixPurchase] = useState(true);
   // Fewer: no more than the chosen box (or the not-placed bottles) holds.
@@ -814,6 +870,15 @@ function AdjustDialog({
   const holds = (sp: string | null) => (sp === null ? (p.spots.length && p.unplaced > 0 ? p.unplaced : now) : p.spots.find((x) => x.spot === sp)?.n ?? now);
   const min = Math.max(0, now - holds(from));
   const diff = target - now;
+  const reasons = whys(from);
+  const why = reasons.find((r) => r.key === picked)?.key ?? null;
+  const save = () => {
+    if (way !== null) return onComing(way);
+    if (diff > 0) return onFound(loc, diff, to);
+    if (why === null) return setUnsaid(true);
+    if (why === "lost" || why === "opened") return onSay({ loc, spot: from }, -diff, why, note);
+    onRemove({ loc, n: -diff, spot: from, reason: why, note, purchase: why === "mistake" && fixPurchase ? lastPurchase : null });
+  };
   const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" });
   const pickLoc = (l: Location) => {
     setLoc(l);
@@ -846,22 +911,25 @@ function AdjustDialog({
           <FromSpot w={wine} loc={loc} value={from} onChange={pickFrom} />
           <p className="muted small adj-why">{-diff} fewer, because:</p>
           <div className="seg rm-reasons" role="radiogroup" aria-label="Why">
-            {REMOVE_REASONS.map((r) => (
-              <button key={r.key} type="button" role="radio" aria-checked={reason === r.key} className={reason === r.key ? "on" : ""} onClick={() => setReason(r.key)}>
+            {reasons.map((r) => (
+              <button key={r.key} type="button" role="radio" aria-checked={why === r.key} className={why === r.key ? "on" : ""} onClick={() => { setPicked(r.key); setUnsaid(false); }}>
                 {r.label}
               </button>
             ))}
           </div>
-          {reason === "mistake" && lastPurchase?.date && (
+          {unsaid && <p className="form-errors" role="alert">Say why first.</p>}
+          {why === "mistake" && lastPurchase?.date && (
             <label className="switch rm-purchase">
               <input type="checkbox" checked={fixPurchase} onChange={(e) => setFixPurchase(e.target.checked)} /> Also take {diff === -1 ? "it" : "them"} off
               your purchase on {fmtDay(lastPurchase.date)}{lastPurchase.source ? ` (${lastPurchase.source})` : ""}
             </label>
           )}
-          <label className="field">
-            <span>Note (optional)</span>
-            <input value={note} placeholder={reason === "gift" ? "Who to" : reason === "broken" ? "What happened" : ""} onChange={(e) => setNote(e.target.value)} />
-          </label>
+          {why !== null && why !== "lost" && (
+            <label className="field">
+              <span>{why === "opened" ? "Occasion or company (optional)" : "Note (optional)"}</span>
+              <input value={note} placeholder={why === "gift" ? "Who to" : why === "broken" ? "What happened" : ""} onChange={(e) => setNote(e.target.value)} />
+            </label>
+          )}
         </>
       )}
       {diff > 0 && (
@@ -874,15 +942,13 @@ function AdjustDialog({
         <button
           className="primary"
           disabled={busy || (way !== null ? way === wine.coming : diff === 0)}
-          onClick={() =>
-            way !== null
-              ? onComing(way)
-              : diff < 0
-              ? onRemove({ loc, n: -diff, spot: from, reason, note, purchase: reason === "mistake" && fixPurchase ? lastPurchase : null })
-              : onFound(loc, diff, to)
-          }
+          onClick={save}
         >
-          {busy ? "Saving…" : diff < 0 ? `Take off ${bottles(-diff)}` : diff > 0 ? `Add ${bottles(diff)}` : "Save"}
+          {busy ? "Saving…"
+            : diff < 0 && why === "lost" ? `Keep counting ${-diff === 1 ? "it" : "them"}, not placed`
+            : diff < 0 ? `Take off ${bottles(-diff)}`
+            : diff > 0 ? `Add ${bottles(diff)}`
+            : "Save"}
         </button>
       </div>
     </Modal>

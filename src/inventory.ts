@@ -123,45 +123,65 @@ export interface Move {
   n: number;
 }
 
+/** Bottles going from one place to another. No `from`: into the cellar. No `to`: out of it. */
+export interface Shift {
+  wineId: string;
+  from: Move["from"] | null;
+  to: Move["to"] | null;
+  n: number;
+}
+
 /**
  * Moves bottles between spots and/or locations, several wines at once, in one
  * workbook session. Between Home and K Cellars the bottle counts change too.
  */
 export function moveBottles(itemId: string, moves: Move[]): Promise<Wine[]> {
-  return withSession(itemId, async (wb) => {
-    let snap = await wb.readTable(TABLE);
-    if (moves.some((m) => m.from.spot || m.to.spot)) snap = await withSpotColumns(wb, snap);
-    const ids = [...new Set(moves.map((m) => m.wineId))];
-    const out: Wine[] = [];
-    for (const wineId of ids) {
-      const at = locateById(snap, "WineID", wineId, "Wine");
-      requireLocations(at.headers);
-      const totals: Record<Location, number> = { "K Cellars": count(at.row[at.col(COL_KC)]), Home: count(at.row[at.col(COL_HOME)]) };
-      const spotCol = (loc: Location) => (at.headers.includes(SPOT_COLUMN[loc]) ? at.col(SPOT_COLUMN[loc]) : -1);
-      const places: Record<Location, Placement> = {
-        "K Cellars": parseSpots(spotCol("K Cellars") >= 0 ? at.row[spotCol("K Cellars")] : "", totals["K Cellars"]),
-        Home: parseSpots(spotCol("Home") >= 0 ? at.row[spotCol("Home")] : "", totals.Home),
-      };
-      for (const m of moves.filter((x) => x.wineId === wineId)) {
-        const p = places[m.from.loc];
-        const have = m.from.spot === null ? p.unplaced : p.spots.find((s) => s.spot === m.from.spot)?.n ?? 0;
-        if (have < m.n) {
-          throw new Error(`Only ${have} bottle${have === 1 ? "" : "s"} of ${wineId} in ${m.from.loc} · ${m.from.spot ?? "not placed"}. Reload and try again.`);
+  return withSession(itemId, (wb) => shiftBottles(wb, moves));
+}
+
+/** Makes these changes, one write per wine. Nothing is written unless every bottle is where it's said to be. */
+export async function shiftBottles(wb: Workbook, shifts: Shift[]): Promise<Wine[]> {
+  let snap = await wb.readTable(TABLE);
+  if (shifts.some((m) => m.from?.spot || m.to?.spot)) snap = await withSpotColumns(wb, snap);
+  const todo = [...new Set(shifts.map((m) => m.wineId))].map((wineId) => {
+    const at = locateById(snap, "WineID", wineId, "Wine");
+    requireLocations(at.headers);
+    const totals: Record<Location, number> = { "K Cellars": count(at.row[at.col(COL_KC)]), Home: count(at.row[at.col(COL_HOME)]) };
+    const spotCol = (loc: Location) => (at.headers.includes(SPOT_COLUMN[loc]) ? at.col(SPOT_COLUMN[loc]) : -1);
+    const places: Record<Location, Placement> = {
+      "K Cellars": parseSpots(spotCol("K Cellars") >= 0 ? at.row[spotCol("K Cellars")] : "", totals["K Cellars"]),
+      Home: parseSpots(spotCol("Home") >= 0 ? at.row[spotCol("Home")] : "", totals.Home),
+    };
+    const mine = shifts.filter((x) => x.wineId === wineId);
+    for (const { from, to, n } of mine) {
+      if (from) {
+        const p = places[from.loc];
+        const have = from.spot === null ? p.unplaced : p.spots.find((s) => s.spot === from.spot)?.n ?? 0;
+        if (have < n) {
+          throw new Error(`Only ${have} bottle${have === 1 ? "" : "s"} of ${wineId} in ${placeName(from.loc)} · ${from.spot ?? "not placed"}. Reload and try again.`);
         }
-        places[m.from.loc] = takeFrom(p, m.n, m.from.spot);
-        totals[m.from.loc] -= m.n;
-        places[m.to.loc] = putIn(places[m.to.loc], m.n, m.to.spot);
-        totals[m.to.loc] += m.n;
+        places[from.loc] = takeFrom(p, n, from.spot);
+        totals[from.loc] -= n;
       }
-      const changes: Record<string, Cell> = { [COL_KC]: totals["K Cellars"], [COL_HOME]: totals.Home };
-      for (const loc of ["K Cellars", "Home"] as Location[]) {
-        if (spotCol(loc) >= 0) changes[SPOT_COLUMN[loc]] = formatSpots(places[loc].spots, totals[loc]);
+      if (to) {
+        places[to.loc] = putIn(places[to.loc], n, to.spot);
+        totals[to.loc] += n;
       }
-      await setCells(wb, at, changes);
-      out.push(result(at));
     }
-    return out;
+    const changes: Record<string, Cell> = {};
+    for (const loc of ["K Cellars", "Home"] as Location[]) {
+      if (!mine.some((m) => m.from?.loc === loc || m.to?.loc === loc)) continue;
+      changes[LOCATION_COLUMN[loc]] = totals[loc];
+      if (spotCol(loc) >= 0) changes[SPOT_COLUMN[loc]] = formatSpots(places[loc].spots, totals[loc]);
+    }
+    return { at, changes };
   });
+  const out: Wine[] = [];
+  for (const { at, changes } of todo) {
+    await setCells(wb, at, changes);
+    out.push(result(at));
+  }
+  return out;
 }
 
 /**

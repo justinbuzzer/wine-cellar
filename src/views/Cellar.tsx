@@ -430,6 +430,9 @@ export default function Cellar() {
             <strong>{totalBottles.toLocaleString()}</strong> btl
           </>
         }
+        tool={laidOut.length > 0 && (
+          <button type="button" className="fhead-toggle" onClick={() => go("storage")} aria-label="Boxes and racks" title="Boxes and racks"><Icon name="grid" /></button>
+        )}
         actions={
           // On phones these move into the floating ＋ (below).
           <span className="cellar-acts">

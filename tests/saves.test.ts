@@ -3,6 +3,7 @@
 // Undo puts everything back exactly as it was.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fixBox, fixText, foundChoices, undoFixBox, type Fix, type Place } from "../src/boxfix";
 import { config } from "../src/config";
 import { CORRECTION_ID, removeBottles, undoRemove } from "../src/corrections";
 import { headersOf, toTable, toWine, type Wine } from "../src/data";
@@ -269,6 +270,66 @@ describe("bottles on the way", () => {
   it("isn't changed by editing a wine", async () => {
     await receiveBottles(file.id, "W0001", "K Cellars", 3, { notYetArrived: true });
     expect(await updateWine(file.id, "W0001", { Price: 99, "On the Way": 0 })).toMatchObject({ price: 99, coming: 3 });
+  });
+});
+
+describe("a box that doesn't hold what's listed", () => {
+  const A1: Place = { loc: "K Cellars", spot: "A1" };
+  const L1: Place = { loc: "K Cellars", spot: "L1" };
+
+  it("a bottle that can't be found stays counted, in no box", async () => {
+    const fixes: Fix[] = [{ wineId: "W0001", n: 1, what: "lost" }];
+    const r = await fixBox(file.id, A1, fixes);
+    expect(r.wines[0]).toMatchObject({ qty: 4, kc: 3, home: 1, kcSpots: "A1 (1), B2 (1)" });
+    expect(book.written).toHaveLength(1); // the box list, nothing else
+    expect(fixText(A1, fixes)).toBe("1 not placed now, but still in your count");
+    await undoFixBox(file.id, A1, fixes, r);
+    expect(book.everything()).toEqual(before);
+  });
+
+  it("saves a whole box in one go, and undoes all of it", async () => {
+    const fixes: Fix[] = [
+      { wineId: "W0003", n: 2, what: "opened" },
+      { wineId: "W0001", n: 1, what: "from", from: { loc: "K Cellars", spot: "A1" } },
+      { wineId: "W0002", n: 1, what: "from", from: { loc: "Home", spot: "Rack 2" } },
+      { wineId: "W0005", n: 1, what: "extra" },
+    ];
+    const r = await fixBox(file.id, L1, fixes);
+    expect(r.logError).toBeNull();
+    expect(inv("W0003")).toMatchObject({ "Qty K Cellars": 4, "K Cellars Box": "L1" });
+    expect(inv("W0001")).toMatchObject({ "Qty K Cellars": 3, "Qty Home": 1, "K Cellars Box": "A1 (1), B2 (1), L1 (1)", "Home Rack": "Rack 1" });
+    expect(inv("W0002")).toMatchObject({ "Qty K Cellars": 1, "Qty Home": 1, "K Cellars Box": "L1", "Home Rack": "Rack 2" });
+    expect(inv("W0005")).toMatchObject({ "Qty K Cellars": 1, Qty: 1, "K Cellars Box": "L1" });
+    expect(book.rows("Opened").slice(1).map((o) => [o.OpenID, o.WineID, o.From])).toEqual([["O00002", "W0003", "K Cellars"], ["O00003", "W0003", "K Cellars"]]);
+    expect(fixText(L1, fixes)).toBe("2 opened today; 1 moved here from A1; 1 moved here from Home · Rack 2; 1 added to your count");
+    await undoFixBox(file.id, L1, fixes, r);
+    expect(book.everything()).toEqual(before);
+  });
+
+  it("records what was broken or given away, with the counts before and after", async () => {
+    const fixes: Fix[] = [{ wineId: "W0003", n: 2, what: "removed", reason: "gift", note: "Alex" }, { wineId: "W0001", n: 1, what: "from", from: { loc: "K Cellars", spot: "B2" } }];
+    const r = await fixBox(file.id, L1, fixes);
+    expect(book.rows("Stocktake")).toEqual([expect.objectContaining({ StocktakeID: CORRECTION_ID, WineID: "W0003", Before: 6, After: 4, Change: -2, Reason: "Gave away: Alex" })]);
+    await undoFixBox(file.id, L1, fixes, r);
+    expect(inv("W0003")).toMatchObject({ "Qty K Cellars": 6, "K Cellars Box": "L1" });
+    expect(book.rows("Stocktake")[0].WineID).toBe("");
+  });
+
+  it("writes nothing if any bottle isn't where it was", async () => {
+    await expect(fixBox(file.id, L1, [{ wineId: "W0003", n: 1, what: "lost" }, { wineId: "W0001", n: 2, what: "from", from: { loc: "K Cellars", spot: "B2" } }])).rejects.toThrow(/Only 1 bottle/);
+    expect(book.written).toEqual([]);
+  });
+
+  it("asks where a found bottle came from, adding to the count last", async () => {
+    const keys = (id: string, at: Place, n = 1) => foundChoices(wines().find((w) => w.wineId === id)!, at, n).map((x) => x.label);
+    expect(keys("W0001", L1)).toEqual(["From A1", "From B2", "From Home · Rack 1", "Extra bottle"]);
+    expect(keys("W0001", L1, 2)).toEqual(["From A1", "Extra bottle"]);
+    expect(keys("W0004", L1)).toEqual(["Arrived"]);
+    expect(keys("W0005", L1)).toEqual(["Extra bottle"]);
+    await fixBox(file.id, A1, [{ wineId: "W0001", n: 1, what: "lost" }]);
+    await receiveBottles(file.id, "W0001", "K Cellars", 1, { notYetArrived: true });
+    // One that couldn't be found has most likely turned up.
+    expect(keys("W0001", L1)).toEqual(["Was not placed", "Arrived", "From A1", "From B2", "From Home · Rack 1", "Extra bottle"]);
   });
 });
 

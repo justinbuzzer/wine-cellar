@@ -44,6 +44,12 @@ const open = (route: string) =>
     window.location.hash = `#/${route}`;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
+/** Types into a box, or picks from a list, as React sees it. */
+const enter = (el: HTMLInputElement | HTMLSelectElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
 async function start(route = "cellar") {
   window.location.hash = `#/${route}`;
   await act(async () => root.render(<CrashGuard><App account={msal.getActiveAccount()} /></CrashGuard>));
@@ -79,6 +85,8 @@ const SCREENS: [route: string, shows: RegExp][] = [
   ["sell/W0003/wine", /Brut/],
   ["storage", /A1/],
   ["storage/kc/A1", /Old Block Shiraz/],
+  ["storage/kc/A1/count", /All 2 here/],
+  ["storage/kc/C4/count", /Empty/],
   ["storage/home", /Rack 1/],
   ["stocktake", /stocktake/i],
   ["notes", /Old Block Shiraz/],
@@ -213,6 +221,124 @@ describe("whole jobs", () => {
     await act(async () => [...box.querySelectorAll<HTMLElement>(".modal button.primary, [role=dialog] button.primary")].pop()!.click());
     await until(() => expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["Yes", "Yes"]));
     expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 2, "On the Way": 3 });
+  });
+
+  it("counts one box in two taps when everything's there, and writes nothing", async () => {
+    await start("storage/kc/L1");
+    await tap(/Count$/);
+    await until(() => button("All 6 here ✓"));
+    await tap("All 6 here ✓");
+    await until(() => expect(window.location.hash).toBe("#/storage/kc/L1"));
+    expect(text()).toMatch(/L1: all 6 are here/);
+    expect(book.written).toEqual([]);
+  });
+
+  it("counts one box with a bottle missing: it stays in your count unless you say more", async () => {
+    const before = book.everything();
+    await start("storage/kc/L1/count");
+    await tap(/^One fewer/);
+    expect(button("Can't find it").getAttribute("aria-checked")).toBe("true");
+    await tap("Save · 1 missing");
+    await until(() => expect(book.row("Inventory", "WineID", "W0003")).toMatchObject({ "Qty K Cellars": 6, "K Cellars Box": "L1 (5)" }));
+    await until(() => expect(text()).toMatch(/L1 counted: 1 not placed now, but still in your count/));
+    await tap("Undo");
+    await until(() => expect(book.everything()).toEqual(before));
+  });
+
+  it("asks which box a bottle is in before saving that it moved", async () => {
+    await start("storage/kc/L1/count");
+    await tap(/^One fewer/);
+    await tap("In another box");
+    await tap("Save · 1 missing");
+    expect(box.querySelector(".save-bar")!.textContent).toMatch(/Choose which box/);
+    expect(book.written).toEqual([]);
+    await enter(box.querySelector<HTMLSelectElement>(".st-why select")!, "C1");
+    await tap("Save · 1 missing");
+    await until(() => expect(book.row("Inventory", "WineID", "W0003")["K Cellars Box"]).toBe("L1 (5), C1 (1)"));
+  });
+
+  it("a bottle found in a box comes from where it was listed, or arrives if it was on the way", async () => {
+    const before = book.everything();
+    await start("storage/kc/A1/count");
+    await tap("+ Found a bottle");
+    const search = () => box.querySelector<HTMLInputElement>(".st-find input")!;
+    await enter(search(), "essais");
+    await tap(/Les Essais.*\+ Add$/);
+    await enter(search(), "probe");
+    await tap(/Probe Riesling.*\+ Add$/);
+    expect(button("From Home · Rack 2").getAttribute("aria-checked")).toBe("true");
+    expect(button("Arrived").getAttribute("aria-checked")).toBe("true");
+    await tap(/^One more .*Probe Riesling/);
+    await tap("Save · 3 found");
+    await until(() => expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["Yes", "Yes"]));
+    expect(book.row("Inventory", "WineID", "W0002")).toMatchObject({ "Qty K Cellars": 1, "Qty Home": 1, "K Cellars Box": "A1" });
+    expect(book.row("Inventory", "WineID", "W0004")).toMatchObject({ Status: "", "Qty K Cellars": 2, "K Cellars Box": "A1" });
+    await until(() => button("Undo"));
+    await tap("Undo");
+    await until(() => expect(text()).toMatch(/Undone/));
+    expect(book.rows("Inventory")).toEqual(before.Inventory);
+    expect(book.rows("GroupBuys").map((r) => r.Arrived)).toEqual(["", ""]);
+  });
+
+  it("a box counted during a stocktake is part of it, as before", async () => {
+    await start("stocktake");
+    await tap("Start a stocktake");
+    await open("storage/kc/L1");
+    await until(() => button(/Count$/));
+    await tap(/Count$/);
+    await until(() => expect(window.location.hash).toBe("#/stocktake/box/kc/L1/storage"));
+    await until(() => button("Box checked ✓ 6 bottles"));
+  });
+
+  it("says a bottle isn't in its box from the wine's page", async () => {
+    const before = book.everything();
+    await start("wine/W0002");
+    await tap("Not here");
+    await until(() => expect(text()).toMatch(/Not in Rack 2/));
+    await tap("More"); // both of them
+    await tap("Opened");
+    await until(() => expect(book.rows("Opened")).toHaveLength(3));
+    expect(book.row("Inventory", "WineID", "W0002")["Qty Home"]).toBe(0);
+    await until(() => expect(text()).toMatch(/Rack 2: 2 opened today/));
+    await tap("Undo");
+    await until(() => expect(book.everything()).toEqual(before));
+  });
+
+  it("Not here: in another box opens Move with that many", async () => {
+    await start("wine/W0002");
+    await tap("Not here");
+    await tap("In another rack");
+    await until(() => button(/^Move 1 bottle to/));
+    await tap(/^Rack 3/);
+    await tap(/^Move 1 bottle to .*Rack 3/);
+    await until(() => expect(book.row("Inventory", "WineID", "W0002")["Home Rack"]).toBe("Rack 2 (1), Rack 3 (1)"));
+  });
+
+  it("Not here: something else opens Adjust count, which asks why before taking a bottle off", async () => {
+    await start("wine/W0002");
+    await tap("Not here");
+    await tap("Something else…");
+    await until(() => button("Take off 1 bottle"));
+    expect(box.querySelectorAll(".rm-reasons [aria-checked=true]")).toHaveLength(0);
+    await tap("Take off 1 bottle");
+    expect(text()).toMatch(/Say why first/);
+    expect(book.written).toEqual([]);
+    await tap("Broken or lost");
+    await tap("Take off 1 bottle");
+    await until(() => expect(book.rows("Stocktake")).toHaveLength(1));
+    expect(book.row("Inventory", "WineID", "W0002")["Qty Home"]).toBe(1);
+  });
+
+  it("opens the boxes from the Cellar, if there are any", async () => {
+    await start("cellar");
+    await tap("Boxes and racks");
+    await until(() => expect(window.location.hash).toBe("#/storage"));
+    book.removeTable("AppSettings");
+    await act(async () => root.unmount());
+    root = createRoot(box);
+    localStorage.clear();
+    await start("cellar");
+    expect(() => button("Boxes and racks")).toThrow();
   });
 
   it("choosing Home for a purchase means you have the bottles, unless you say otherwise", async () => {
